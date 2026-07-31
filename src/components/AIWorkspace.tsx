@@ -162,20 +162,7 @@ export default function AIWorkspace() {
             <div className="font-semibold">{p.name} · AI Workspace</div>
             <div className="text-[11px] uppercase tracking-wide text-zinc-400">{p.type} · {p.req ? "Requirement live" : "no requirement yet"}</div>
           </div>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="relative ml-auto grid h-9 w-9 place-items-center rounded-lg border border-zinc-300 text-zinc-600 transition hover:border-zinc-900 hover:bg-zinc-100 hover:text-zinc-900"
-            aria-label="AI settings"
-            title="AI settings"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.1A1.7 1.7 0 0 0 8.5 19.3a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3V9.6h.1A1.7 1.7 0 0 0 4.7 8.5a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.5 4.7a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.12.4.34.75.66 1 .3.25.68.4 1.08.4H21v4h-.1A1.7 1.7 0 0 0 19.4 15Z" />
-            </svg>
-            {llmSettings.apiKey && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-zinc-900 ring-2 ring-white" />}
-          </button>
-          <span className="flex items-center gap-2 text-[11px] text-zinc-500 border border-zinc-300 rounded-full px-3 py-1">
+          <span className="ml-auto flex items-center gap-2 text-[11px] text-zinc-500 border border-zinc-300 rounded-full px-3 py-1">
             <span className="w-1.5 h-1.5 rounded-full bg-zinc-900" />
             {p.live ? `In flight · ${STAGES[p.stage]}` : "Shipped"}
           </span>
@@ -260,6 +247,20 @@ export default function AIWorkspace() {
                 onKeyDown={onKey}
                 className="flex-1 outline-none text-sm bg-transparent px-1 py-1.5 resize-none leading-relaxed max-h-40"
               />
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-zinc-300 text-zinc-600 transition hover:border-zinc-900 hover:bg-zinc-100 hover:text-zinc-900"
+                aria-label="AI settings"
+                title="AI settings"
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.1A1.7 1.7 0 0 0 8.5 19.3a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3V9.6h.1A1.7 1.7 0 0 0 4.7 8.5a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.5 4.7a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.12.4.34.75.66 1 .3.25.68.4 1.08.4H21v4h-.1A1.7 1.7 0 0 0 19.4 15Z" />
+                </svg>
+                {llmSettings.apiKey && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-zinc-900 ring-2 ring-white" />}
+              </button>
 
               {/* model searchable dropdown */}
               <div className="relative" ref={modelRef}>
