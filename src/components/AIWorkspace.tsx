@@ -12,6 +12,20 @@ const MODELS = [
   { id: "llama-3.1-70b", label: "Llama 3.1 70B", hint: "Meta" },
 ];
 
+type LLMSettings = {
+  provider: string;
+  modelName: string;
+  endpoint: string;
+  apiKey: string;
+};
+
+const DEFAULT_LLM_SETTINGS: LLMSettings = {
+  provider: "Anthropic",
+  modelName: "Claude 3.5 Sonnet",
+  endpoint: "",
+  apiKey: "",
+};
+
 type AttachKind = "file" | "folder" | "knowledge";
 const ATTACH_ORDER: AttachKind[] = ["knowledge", "folder", "file"];
 const ATTACH_META: Record<AttachKind, { icon: string; label: string; active: string }> = {
@@ -37,6 +51,8 @@ export default function AIWorkspace() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragFiles, setDragFiles] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [llmSettings, setLlmSettings] = useState<LLMSettings>(DEFAULT_LLM_SETTINGS);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -56,9 +72,24 @@ export default function AIWorkspace() {
   // focus search when model dropdown opens
   useEffect(() => { if (modelOpen) setTimeout(() => searchRef.current?.focus(), 30); }, [modelOpen]);
 
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("forge:llm-settings");
+      const metadata = saved ? JSON.parse(saved) as Partial<LLMSettings> : {};
+      const apiKey = window.sessionStorage.getItem("forge:llm-api-key") || "";
+      setLlmSettings({ ...DEFAULT_LLM_SETTINGS, ...metadata, apiKey });
+      if (metadata.modelName) setModel("custom");
+    } catch {
+      // Invalid local data falls back to the built-in model configuration.
+    }
+  }, []);
+
   if (!p) return null;
   const log = aiLog || [{ role: "ai" as const, text: `Requirement is live for ${p.name}. Ask me to draft the brief, generate the PRD, or run an impact analysis.` }];
-  const activeModel = MODELS.find((m) => m.id === model)!;
+  const availableModels = llmSettings.modelName
+    ? [{ id: "custom", label: llmSettings.modelName, hint: llmSettings.provider || "Custom" }, ...MODELS]
+    : MODELS;
+  const activeModel = availableModels.find((m) => m.id === model) || MODELS[1];
   const attachCount = attach.file + attach.folder + attach.knowledge;
 
   const toggleAttach = (k: AttachKind) =>
@@ -101,7 +132,26 @@ export default function AIWorkspace() {
     setDragFiles(0);
   };
 
-  const filtered = MODELS.filter((m) => (m.label + m.hint).toLowerCase().includes(modelQ.toLowerCase()));
+  const filtered = availableModels.filter((m) => (m.label + m.hint).toLowerCase().includes(modelQ.toLowerCase()));
+
+  const saveLlmSettings = (next: LLMSettings) => {
+    const clean = {
+      provider: next.provider.trim(),
+      modelName: next.modelName.trim(),
+      endpoint: next.endpoint.trim(),
+      apiKey: next.apiKey.trim(),
+    };
+    setLlmSettings(clean);
+    window.localStorage.setItem("forge:llm-settings", JSON.stringify({
+      provider: clean.provider,
+      modelName: clean.modelName,
+      endpoint: clean.endpoint,
+    }));
+    if (clean.apiKey) window.sessionStorage.setItem("forge:llm-api-key", clean.apiKey);
+    else window.sessionStorage.removeItem("forge:llm-api-key");
+    setModel("custom");
+    setSettingsOpen(false);
+  };
 
   return (
     <div className="flex-1 flex min-h-0">
@@ -112,7 +162,20 @@ export default function AIWorkspace() {
             <div className="font-semibold">{p.name} · AI Workspace</div>
             <div className="text-[11px] uppercase tracking-wide text-zinc-400">{p.type} · {p.req ? "Requirement live" : "no requirement yet"}</div>
           </div>
-          <span className="ml-auto flex items-center gap-2 text-[11px] text-zinc-500 border border-zinc-300 rounded-full px-3 py-1">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="relative ml-auto grid h-9 w-9 place-items-center rounded-lg border border-zinc-300 text-zinc-600 transition hover:border-zinc-900 hover:bg-zinc-100 hover:text-zinc-900"
+            aria-label="AI settings"
+            title="AI settings"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.1A1.7 1.7 0 0 0 8.5 19.3a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3V9.6h.1A1.7 1.7 0 0 0 4.7 8.5a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.5 4.7a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.12.4.34.75.66 1 .3.25.68.4 1.08.4H21v4h-.1A1.7 1.7 0 0 0 19.4 15Z" />
+            </svg>
+            {llmSettings.apiKey && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-zinc-900 ring-2 ring-white" />}
+          </button>
+          <span className="flex items-center gap-2 text-[11px] text-zinc-500 border border-zinc-300 rounded-full px-3 py-1">
             <span className="w-1.5 h-1.5 rounded-full bg-zinc-900" />
             {p.live ? `In flight · ${STAGES[p.stage]}` : "Shipped"}
           </span>
@@ -276,7 +339,97 @@ export default function AIWorkspace() {
       </div>
 
       <RequirementPanel p={p} onOpenKanban={() => setView("kanban")} />
+      {settingsOpen && (
+        <LLMSettingsDialog
+          value={llmSettings}
+          onClose={() => setSettingsOpen(false)}
+          onSave={saveLlmSettings}
+        />
+      )}
     </div>
+  );
+}
+
+function LLMSettingsDialog({ value, onClose, onSave }: { value: LLMSettings; onClose: () => void; onSave: (value: LLMSettings) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [showKey, setShowKey] = useState(false);
+  const valid = Boolean(draft.provider.trim() && draft.modelName.trim());
+
+  return (
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/35 p-5 backdrop-blur-[2px]" onMouseDown={onClose}>
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-300 bg-white shadow-2xl" onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="llm-settings-title">
+        <div className="flex items-start border-b border-zinc-200 px-5 py-4">
+          <div>
+            <h2 id="llm-settings-title" className="text-base font-semibold text-zinc-900">AI model settings</h2>
+            <p className="mt-1 text-[12px] text-zinc-500">Connect the LLM used by this workspace.</p>
+          </div>
+          <button type="button" onClick={onClose} className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900" aria-label="Close settings">×</button>
+        </div>
+
+        <div className="space-y-4 px-5 py-5">
+          <SettingsField label="Provider">
+            <input
+              value={draft.provider}
+              onChange={(event) => setDraft((current) => ({ ...current, provider: event.target.value }))}
+              placeholder="e.g. OpenAI, Anthropic, Google"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
+            />
+          </SettingsField>
+          <SettingsField label="Model name">
+            <input
+              value={draft.modelName}
+              onChange={(event) => setDraft((current) => ({ ...current, modelName: event.target.value }))}
+              placeholder="e.g. GPT-4.1"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
+            />
+          </SettingsField>
+          <SettingsField label="API endpoint" optional>
+            <input
+              value={draft.endpoint}
+              onChange={(event) => setDraft((current) => ({ ...current, endpoint: event.target.value }))}
+              placeholder="https://api.example.com/v1"
+              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
+            />
+          </SettingsField>
+          <SettingsField label="API key">
+            <div className="flex rounded-xl border border-zinc-300 focus-within:border-zinc-900 focus-within:ring-1 focus-within:ring-zinc-900">
+              <input
+                type={showKey ? "text" : "password"}
+                value={draft.apiKey}
+                onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
+                placeholder="Enter API key"
+                autoComplete="off"
+                spellCheck={false}
+                className="min-w-0 flex-1 rounded-l-xl px-3.5 py-2.5 text-sm outline-none"
+              />
+              <button type="button" onClick={() => setShowKey((current) => !current)} className="px-3 text-[11px] font-medium text-zinc-500 hover:text-zinc-900">
+                {showKey ? "Hide" : "Show"}
+              </button>
+            </div>
+          </SettingsField>
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-[11px] leading-5 text-zinc-500">
+            API key hanya disimpan selama tab browser ini terbuka. Untuk production, simpan key di server atau secret manager dan jangan pernah mengeksposnya ke client.
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-5 py-4">
+          <button type="button" onClick={onClose} className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:border-zinc-900">Cancel</button>
+          <button type="button" disabled={!valid} onClick={() => onSave(draft)} className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-40">Save settings</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SettingsField({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 flex items-center text-[12px] font-medium text-zinc-700">
+        {label}
+        {optional && <span className="ml-auto font-normal text-zinc-400">Optional</span>}
+      </span>
+      {children}
+    </label>
   );
 }
 
