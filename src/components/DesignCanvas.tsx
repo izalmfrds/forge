@@ -152,9 +152,34 @@ export default function DesignCanvas({ onBack }: { onBack?: () => void } = {}) {
   const redo = useCanvas((s) => s.redo);
   const activeTool = useCanvas((s) => s.activeTool);
   const setActiveTool = useCanvas((s) => s.setActiveTool);
+  const saveStatus = useCanvas((s) => s.saveStatus);
+  const createCanvasScreen = useCanvas((s) => s.createScreen);
+  const renameCanvasScreen = useCanvas((s) => s.renameScreen);
+  const duplicateCanvasScreen = useCanvas((s) => s.duplicateScreen);
+  const deleteCanvasScreen = useCanvas((s) => s.deleteScreen);
   const currentProjectId = useStore((s) => s.currentId);
   const apiEnabled = useStore((s) => s.apiEnabled);
   const activeToolLabel = TOOLBAR_ITEMS.find((tool) => tool.key === activeTool)?.label ?? "Move";
+
+  const createNewScreen = () => {
+    const name = window.prompt("Screen name", `Screen ${availableScreens.length + 1}`);
+    if (name?.trim()) void createCanvasScreen(name);
+  };
+
+  const renameCurrentScreen = () => {
+    const name = window.prompt("Rename screen", canvas.screen);
+    if (name?.trim()) void renameCanvasScreen(name);
+  };
+
+  const duplicateCurrentScreen = () => {
+    const name = window.prompt("Duplicate screen as", `${canvas.screen} copy`);
+    if (name?.trim()) void duplicateCanvasScreen(name);
+  };
+
+  const removeCurrentScreen = () => {
+    if (availableScreens.length <= 1) return;
+    if (window.confirm(`Delete “${canvas.screen}”?`)) void deleteCanvasScreen();
+  };
 
   const screen = getScreen(canvas.screen)!;
   const availableScreens = SCREENS.filter((item) => !item.projectId || item.projectId === currentProjectId);
@@ -792,10 +817,10 @@ export default function DesignCanvas({ onBack }: { onBack?: () => void } = {}) {
             <div className="w-6 h-6 rounded-md bg-zinc-900 text-white grid place-items-center text-xs font-bold">F</div>
             <span className="text-[13px] font-semibold">Forge</span>
           </div>
-          <button onClick={() => {}} className="text-[12px] text-zinc-500 hover:text-zinc-700">+</button>
+          <button onClick={createNewScreen} title="New screen" className="w-6 h-6 rounded-md text-[16px] text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100">+</button>
         </div>
 
-        <div className="flex-1 flex justify-center">
+        <div className="flex-1 flex items-center justify-center gap-1">
           <label className="relative">
             <span className="sr-only">Design screen</span>
             <select
@@ -807,6 +832,12 @@ export default function DesignCanvas({ onBack }: { onBack?: () => void } = {}) {
             </select>
             <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-zinc-400">⌄</span>
           </label>
+          <button onClick={renameCurrentScreen} title="Rename screen" className="w-7 h-7 rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">✎</button>
+          <button onClick={duplicateCurrentScreen} title="Duplicate screen" className="w-7 h-7 rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">⧉</button>
+          <button onClick={removeCurrentScreen} disabled={availableScreens.length <= 1} title="Delete screen" className="w-7 h-7 rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-red-600 disabled:opacity-30 disabled:hover:bg-transparent">×</button>
+          <span className={`ml-2 min-w-14 text-[10px] ${saveStatus === "error" ? "text-red-600" : "text-zinc-400"}`}>
+            {saveStatus === "saving" ? "Saving…" : saveStatus === "error" ? "Save failed" : saveStatus === "saved" ? "Saved" : ""}
+          </span>
         </div>
 
         <span className="w-px h-6 bg-zinc-200 mx-1 shrink-0" />

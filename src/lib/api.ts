@@ -1,4 +1,4 @@
-import type { CNode, Guide, KanbanCard, Project, Requirement } from "./types";
+import type { CNode, Guide, HistoryEntry, KanbanCard, Project, Requirement, ScreenSettings } from "./types";
 
 const API_URL = (process.env.NEXT_PUBLIC_FORGE_API_URL || "").replace(/\/$/, "");
 const TOKEN_KEY = "forge:access-token";
@@ -78,22 +78,32 @@ export const forgeApi = {
       method: "PATCH", body: JSON.stringify({ cards }),
     }),
   listScreens: (projectId: string) => request<ApiScreen[]>(`/api/projects/${projectId}/screens`),
-  createScreen: (projectId: string, name: string, w = 1440, h = 1024) => request<ApiScreen>(`/api/projects/${projectId}/screens`, {
-    method: "POST", body: JSON.stringify({ name, w, h }),
+  createScreen: (projectId: string, name: string, w = 1440, h = 1024, settings?: Partial<ScreenSettings>) => request<ApiScreen>(`/api/projects/${projectId}/screens`, {
+    method: "POST", body: JSON.stringify({ name, w, h, settings }),
   }),
-  getScreenDocument: (screenId: string) => request<{ id: string; nodes: CNode[]; guides: Guide[] }>(`/api/screens/${screenId}/nodes`),
+  getScreenDocument: (screenId: string) => request<{ id: string; nodes: CNode[]; guides: Guide[]; settings?: Partial<ScreenSettings> }>(`/api/screens/${screenId}/nodes`),
   saveScreenNodes: (screenId: string, nodes: CNode[]) => request(`/api/screens/${screenId}/nodes`, {
     method: "PUT", body: JSON.stringify({ nodes }),
   }),
   saveScreenGuides: (screenId: string, guides: Guide[]) => request(`/api/screens/${screenId}/guides`, {
     method: "PUT", body: JSON.stringify({ guides }),
   }),
-  updateScreen: (screenId: string, input: { name?: string; w?: number; h?: number }) => request(`/api/screens/${screenId}`, {
+  updateScreen: (screenId: string, input: { name?: string; w?: number; h?: number; settings?: Partial<ScreenSettings> }) => request<ApiScreen>(`/api/screens/${screenId}`, {
     method: "PATCH", body: JSON.stringify(input),
+  }),
+  deleteScreen: (screenId: string) => request<void>(`/api/screens/${screenId}`, { method: "DELETE" }),
+  duplicateScreen: (screenId: string, name: string) => request<ApiScreen>(`/api/screens/${screenId}/duplicate`, {
+    method: "POST", body: JSON.stringify({ name }),
+  }),
+  getScreenHistory: (screenId: string, limit = 100) => request<ApiHistoryEntry[]>(`/api/screens/${screenId}/history?limit=${limit}`),
+  saveScreenHistory: (screenId: string, entry: HistoryEntry) => request<ApiHistoryEntry>(`/api/screens/${screenId}/history`, {
+    method: "POST",
+    body: JSON.stringify({ action: entry.action, payload: entry.payload, inverse: entry.inverse, affectedIds: entry.affectedIds }),
   }),
 };
 
-export type ApiScreen = { id: string; name: string; w: number; h: number };
+export type ApiScreen = { id: string; name: string; w: number; h: number; settings?: Partial<ScreenSettings> };
+type ApiHistoryEntry = { id: string; action: HistoryEntry["action"]; payload: unknown; inverse: unknown; affectedIds: string[]; createdAt: string };
 export type KanbanSyncResult = { added: number; updated: number; obsolete: number; version: number };
 
 type ApiRequirement = Requirement & { version?: number; updatedAt?: string; createdAt?: string };

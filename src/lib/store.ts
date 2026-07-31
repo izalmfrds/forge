@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry } from "./types";
+import type { Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry, ScreenSettings } from "./types";
 import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, mapRequirementSnapshots, setAccessToken, type KanbanSyncResult } from "./api";
 
 export const STAGES = ["Brief", "Design", "Build", "Launch", "Scale"];
@@ -486,13 +486,27 @@ function seedScreens(): Screen[] {
 }
 
 export const SCREENS = seedScreens();
+const ATLAS_TEMPLATE_NODES = JSON.parse(JSON.stringify(SCREENS.find((screen) => screen.name === "Atlas Design")?.nodes || [])) as CNode[];
+const DEFAULT_SCREEN_SETTINGS: ScreenSettings = {
+  canvasBg: "#f5f5f5",
+  canvasBgOpacity: 1,
+  showCanvasBg: true,
+  showAlignmentGrid: false,
+  showRulers: true,
+  showMinimap: false,
+};
 const INITIAL_CANVAS_SNAPSHOT = JSON.stringify({ screens: SCREENS, guides: [], zoom: 1, pan: { x: 0, y: 0 } });
 
 interface CanvasStore {
   canvas: { screen: string; mode: "board" | "screen"; selIds: string[]; history: HistoryEntry[]; idx: number; canvasBg: string; canvasBgOpacity: number; showCanvasBg: boolean; zoom: number; pan: { x: number; y: number }; guides: Guide[]; showAlignmentGrid: boolean; showRulers: boolean; showMinimap: boolean; clipboard: CNode[] | null };
   activeTool: Tool;
+  saveStatus: "idle" | "saving" | "saved" | "error";
   setActiveTool: (t: Tool) => void;
   setCanvasScreen: (s: string) => void;
+  createScreen: (name: string) => Promise<void>;
+  renameScreen: (name: string) => Promise<void>;
+  duplicateScreen: (name: string) => Promise<void>;
+  deleteScreen: () => Promise<void>;
   setCanvasMode: (m: "board" | "screen") => void;
   setSel: (id: string | null, additive?: boolean, range?: boolean) => void;
   clearSel: () => void;
@@ -925,29 +939,121 @@ function toLocal(n: CNode, p: { x: number; y: number }) {
 export function getScreen(name: string): Screen | undefined { return SCREENS.find((s) => s.name === name); }
 
 const canvasSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const lastRemoteHistoryId = new Map<string, string>();
+
+function resolvedSettings(settings?: Partial<ScreenSettings>): ScreenSettings {
+  return { ...DEFAULT_SCREEN_SETTINGS, ...(settings || {}) };
+}
+
+function syncCanvasToScreen(screen: Screen | undefined, canvas: CanvasStore["canvas"]) {
+  if (!screen) return;
+  screen.guides = canvas.guides;
+  screen.history = canvas.history;
+  screen.settings = {
+    ...resolvedSettings(screen.settings),
+    canvasBg: canvas.canvasBg,
+    canvasBgOpacity: canvas.canvasBgOpacity,
+    showCanvasBg: canvas.showCanvasBg,
+    showAlignmentGrid: canvas.showAlignmentGrid,
+    showRulers: canvas.showRulers,
+    showMinimap: canvas.showMinimap,
+    zoom: canvas.zoom,
+    pan: canvas.pan,
+  };
+}
+
+function canvasForScreen(canvas: CanvasStore["canvas"], screen: Screen, history: HistoryEntry[] = []) {
+  const settings = resolvedSettings(screen.settings);
+  const baselinePayload = JSON.stringify({
+    screens: SCREENS,
+    guides: screen.guides || [],
+    zoom: settings.zoom || 1,
+    pan: settings.pan || { x: 0, y: 0 },
+  });
+  const baseline: HistoryEntry = {
+    id: `baseline:${screen.id || screen.name}`,
+    timestamp: Date.now(),
+    action: "UPDATE_FRAME" as const,
+    payload: history[0]?.inverse ?? baselinePayload,
+    inverse: history[0]?.inverse ?? baselinePayload,
+    affectedIds: [],
+  };
+  const effectiveHistory = history[0]?.id.startsWith("baseline:") ? history : [baseline, ...history];
+  return {
+    ...canvas,
+    screen: screen.name,
+    mode: "screen" as const,
+    selIds: [],
+    guides: screen.guides || [],
+    history: effectiveHistory,
+    idx: effectiveHistory.length - 1,
+    canvasBg: settings.canvasBg,
+    canvasBgOpacity: settings.canvasBgOpacity,
+    showCanvasBg: settings.showCanvasBg,
+    showAlignmentGrid: settings.showAlignmentGrid,
+    showRulers: settings.showRulers,
+    showMinimap: settings.showMinimap,
+    zoom: settings.zoom || 1,
+    pan: settings.pan || { x: 0, y: 0 },
+  };
+}
 
 export async function loadRemoteCanvas(projectId: string) {
   if (!apiEnabled) return;
   let screens = await forgeApi.listScreens(projectId);
   if (!screens.length) screens = [await forgeApi.createScreen(projectId, "Design Canvas")];
-  const documents = await Promise.all(screens.map(async (screen) => ({
-    screen,
-    document: await forgeApi.getScreenDocument(screen.id),
-  })));
-  const remoteScreens: Screen[] = documents.map(({ screen, document }) => ({
+  const documents = await Promise.all(screens.map(async (screen) => {
+    const [document, remoteHistory] = await Promise.all([
+      forgeApi.getScreenDocument(screen.id),
+      forgeApi.getScreenHistory(screen.id),
+    ]);
+    const history: HistoryEntry[] = remoteHistory.slice().reverse().map((entry) => ({
+      id: entry.id,
+      timestamp: new Date(entry.createdAt).getTime(),
+      action: entry.action,
+      payload: entry.payload,
+      inverse: entry.inverse,
+      affectedIds: entry.affectedIds,
+    }));
+    return { screen, document, history };
+  }));
+  const remoteScreens: Screen[] = documents.map(({ screen, document, history }) => ({
     id: screen.id,
     projectId,
     name: screen.name,
     w: screen.w,
     h: screen.h,
     nodes: Array.isArray(document.nodes) ? document.nodes : [],
+    guides: document.guides || [],
+    settings: document.settings || screen.settings || DEFAULT_SCREEN_SETTINGS,
+    history,
   }));
+
+  const project = useStore.getState().projects.find((item) => item.id === projectId);
+  if (project?.name.trim().toLowerCase() === "atlas" && remoteScreens.every((screen) => screen.nodes.length === 0)) {
+    const target = remoteScreens[0];
+    const targetDocument = documents[0];
+    if (target && targetDocument) {
+      target.name = "Atlas Login & Register";
+      target.w = 3000;
+      target.h = 1024;
+      target.nodes = JSON.parse(JSON.stringify(ATLAS_TEMPLATE_NODES)) as CNode[];
+      await Promise.all([
+        forgeApi.saveScreenNodes(target.id!, target.nodes),
+        forgeApi.updateScreen(target.id!, { name: target.name, w: target.w, h: target.h, settings: resolvedSettings(target.settings) }),
+      ]);
+      targetDocument.screen.name = target.name;
+    }
+  }
   const kept = SCREENS.filter((screen) => screen.projectId !== projectId);
   SCREENS.splice(0, SCREENS.length, ...kept, ...remoteScreens);
   const first = remoteScreens[0];
   if (first) {
+    const firstHistory = documents.find((item) => item.screen.id === first.id)?.history || [];
+    if (firstHistory.length) lastRemoteHistoryId.set(first.id!, firstHistory[firstHistory.length - 1].id);
     useCanvas.setState((state) => ({
-      canvas: { ...state.canvas, screen: first.name, guides: documents[0].document.guides || [], selIds: [], history: [], idx: -1 },
+      canvas: canvasForScreen(state.canvas, first, firstHistory),
+      saveStatus: "saved",
     }));
   }
 }
@@ -958,14 +1064,24 @@ function scheduleRemoteCanvasSave() {
   const state = useCanvas.getState();
   const screen = getScreen(state.canvas.screen);
   if (!projectId || !screen?.id || screen.projectId !== projectId) return;
+  syncCanvasToScreen(screen, state.canvas);
   const existing = canvasSaveTimers.get(screen.id);
   if (existing) clearTimeout(existing);
+  useCanvas.setState({ saveStatus: "saving" });
   canvasSaveTimers.set(screen.id, setTimeout(() => {
+    const latestHistory = state.canvas.idx >= 0 ? state.canvas.history[state.canvas.idx] : undefined;
+    const historySave = latestHistory && lastRemoteHistoryId.get(screen.id!) !== latestHistory.id
+      ? forgeApi.saveScreenHistory(screen.id!, latestHistory).then(() => lastRemoteHistoryId.set(screen.id!, latestHistory.id))
+      : Promise.resolve();
     void Promise.all([
       forgeApi.saveScreenNodes(screen.id!, screen.nodes),
-      forgeApi.saveScreenGuides(screen.id!, state.canvas.guides),
-      forgeApi.updateScreen(screen.id!, { name: screen.name, w: Math.round(screen.w), h: Math.round(screen.h) }),
-    ]).catch((error) => useStore.setState({ apiError: errorMessage(error) }));
+      forgeApi.saveScreenGuides(screen.id!, screen.guides || []),
+      forgeApi.updateScreen(screen.id!, { name: screen.name, w: Math.round(screen.w), h: Math.round(screen.h), settings: resolvedSettings(screen.settings) }),
+      historySave,
+    ]).then(() => useCanvas.setState({ saveStatus: "saved" })).catch((error) => {
+      useCanvas.setState({ saveStatus: "error" });
+      useStore.setState({ apiError: errorMessage(error) });
+    });
     canvasSaveTimers.delete(screen.id!);
   }, 600));
 }
@@ -983,8 +1099,69 @@ export function findNodeById(screen: Screen, id: string): CNode | undefined {
 export const useCanvas = create<CanvasStore>((set, get) => ({
   canvas: { screen: "Dashboard", mode: "screen", selIds: [], history: [], idx: -1, canvasBg: "#f5f5f5", canvasBgOpacity: 1, showCanvasBg: true, zoom: 1, pan: { x: 0, y: 0 }, guides: [], showAlignmentGrid: false, showRulers: true, showMinimap: false, clipboard: null as CNode[] | null, tool: "move" },
   activeTool: "move",
+  saveStatus: "idle",
   setActiveTool: (t) => set({ activeTool: t }),
-  setCanvasScreen: (s) => set({ canvas: { ...get().canvas, screen: s, mode: "screen", selIds: [] } }),
+  setCanvasScreen: (s) => {
+    const current = get();
+    const previous = getScreen(current.canvas.screen);
+    syncCanvasToScreen(previous, current.canvas);
+    const next = getScreen(s);
+    if (!next) return;
+    set({ canvas: canvasForScreen(current.canvas, next, next.history || []), saveStatus: "saved" });
+  },
+  createScreen: async (name) => {
+    const projectId = useStore.getState().currentId;
+    if (!projectId || !name.trim()) return;
+    const created = await forgeApi.createScreen(projectId, name.trim(), 1440, 1024, DEFAULT_SCREEN_SETTINGS);
+    const screen: Screen = { ...created, projectId, nodes: [], guides: [], settings: created.settings || DEFAULT_SCREEN_SETTINGS, history: [] };
+    SCREENS.push(screen);
+    set((state) => ({ canvas: canvasForScreen(state.canvas, screen), saveStatus: "saved" }));
+  },
+  renameScreen: async (name) => {
+    const state = get();
+    const screen = getScreen(state.canvas.screen);
+    const nextName = name.trim();
+    if (!screen?.id || !nextName || nextName === screen.name) return;
+    await forgeApi.updateScreen(screen.id, { name: nextName });
+    screen.name = nextName;
+    set({ canvas: { ...state.canvas, screen: nextName }, saveStatus: "saved" });
+  },
+  duplicateScreen: async (name) => {
+    const state = get();
+    const source = getScreen(state.canvas.screen);
+    const nextName = name.trim();
+    if (!source?.id || !nextName) return;
+    syncCanvasToScreen(source, state.canvas);
+    await Promise.all([
+      forgeApi.saveScreenNodes(source.id, source.nodes),
+      forgeApi.saveScreenGuides(source.id, source.guides || []),
+      forgeApi.updateScreen(source.id, { settings: resolvedSettings(source.settings) }),
+    ]);
+    const created = await forgeApi.duplicateScreen(source.id, nextName);
+    const document = await forgeApi.getScreenDocument(created.id);
+    const duplicate: Screen = {
+      ...created,
+      projectId: source.projectId,
+      nodes: document.nodes || [],
+      guides: document.guides || [],
+      settings: document.settings || created.settings || DEFAULT_SCREEN_SETTINGS,
+      history: [],
+    };
+    SCREENS.push(duplicate);
+    set({ canvas: canvasForScreen(state.canvas, duplicate), saveStatus: "saved" });
+  },
+  deleteScreen: async () => {
+    const state = get();
+    const screen = getScreen(state.canvas.screen);
+    const projectId = useStore.getState().currentId;
+    const projectScreens = SCREENS.filter((item) => item.projectId === projectId);
+    if (!screen?.id || projectScreens.length <= 1) return;
+    await forgeApi.deleteScreen(screen.id);
+    const index = SCREENS.indexOf(screen);
+    if (index >= 0) SCREENS.splice(index, 1);
+    const next = SCREENS.find((item) => item.projectId === projectId)!;
+    set({ canvas: canvasForScreen(state.canvas, next, next.history || []), saveStatus: "saved" });
+  },
   setCanvasMode: (m) => set({ canvas: { ...get().canvas, mode: m } }),
   setSel: (id, additive = false, range = false) => {
     const st = get();
@@ -1009,9 +1186,9 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
   }),
   setPan: (pan) => set((st) => ({ canvas: { ...st.canvas, pan } })),
   setZoomPan: (zoom: number, pan: { x: number; y: number }) => set((st) => ({ canvas: { ...st.canvas, zoom: Math.max(0.25, Math.min(32, zoom)), pan } })),
-  toggleAlignmentGrid: () => set((st) => ({ canvas: { ...st.canvas, showAlignmentGrid: !st.canvas.showAlignmentGrid } })),
-  toggleRulers: () => set((st) => ({ canvas: { ...st.canvas, showRulers: !st.canvas.showRulers } })),
-  toggleMinimap: () => set((st) => ({ canvas: { ...st.canvas, showMinimap: !st.canvas.showMinimap } })),
+  toggleAlignmentGrid: () => { set((st) => ({ canvas: { ...st.canvas, showAlignmentGrid: !st.canvas.showAlignmentGrid } })); scheduleRemoteCanvasSave(); },
+  toggleRulers: () => { set((st) => ({ canvas: { ...st.canvas, showRulers: !st.canvas.showRulers } })); scheduleRemoteCanvasSave(); },
+  toggleMinimap: () => { set((st) => ({ canvas: { ...st.canvas, showMinimap: !st.canvas.showMinimap } })); scheduleRemoteCanvasSave(); },
   groupSelected: () => {
     const st = get();
     const ids = st.canvas.selIds.slice().sort((a, b) => {
@@ -1352,9 +1529,9 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
     set({ canvas: { ...st.canvas } });
     get().pushHistory("UPDATE_FRAME");
   },
-  setCanvasBg: (color: string) => set((st) => ({ canvas: { ...st.canvas, canvasBg: color } })),
-  setCanvasBgOpacity: (opacity: number) => set((st) => ({ canvas: { ...st.canvas, canvasBgOpacity: Math.max(0, Math.min(1, opacity)) } })),
-  toggleCanvasBg: () => set((st) => ({ canvas: { ...st.canvas, showCanvasBg: !st.canvas.showCanvasBg } })),
+  setCanvasBg: (color: string) => { set((st) => ({ canvas: { ...st.canvas, canvasBg: color } })); scheduleRemoteCanvasSave(); },
+  setCanvasBgOpacity: (opacity: number) => { set((st) => ({ canvas: { ...st.canvas, canvasBgOpacity: Math.max(0, Math.min(1, opacity)) } })); scheduleRemoteCanvasSave(); },
+  toggleCanvasBg: () => { set((st) => ({ canvas: { ...st.canvas, showCanvasBg: !st.canvas.showCanvasBg } })); scheduleRemoteCanvasSave(); },
   toggleNodeVisibility: (id: string) => {
     const st = get();
     const sc = getScreen(st.canvas.screen); if (!sc) return;
@@ -1440,30 +1617,42 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
       };
       return { canvas: { ...st.canvas, history } };
     });
+    scheduleRemoteCanvasSave();
   },
-  undo: () => set((st) => {
-    if (st.canvas.idx < 0) return {};
+  undo: () => {
+    const st = get();
+    if (st.canvas.idx <= 0) return;
     const entry = st.canvas.history[st.canvas.idx];
-    const snap = JSON.parse(entry.inverse as string) as { screens: Screen[]; guides: Guide[]; zoom: number; pan: { x: number; y: number } };
-    snap.screens.forEach((s, i) => { SCREENS[i].nodes = s.nodes; SCREENS[i].w = s.w; SCREENS[i].h = s.h; });
-    return { canvas: { ...st.canvas, idx: st.canvas.idx - 1, selIds: [], guides: snap.guides, zoom: snap.zoom, pan: snap.pan } };
-  }),
-  redo: () => set((st) => {
-    if (st.canvas.idx >= st.canvas.history.length - 1) return {};
+    const snap = (typeof entry.inverse === "string" ? JSON.parse(entry.inverse) : entry.inverse) as { screens: Screen[]; guides: Guide[]; zoom: number; pan: { x: number; y: number } };
+    snap.screens.forEach((source) => {
+      const target = SCREENS.find((item) => (source.id && item.id === source.id) || (!source.id && item.projectId === source.projectId && item.name === source.name));
+      if (target) { target.nodes = source.nodes; target.w = source.w; target.h = source.h; }
+    });
+    set({ canvas: { ...st.canvas, idx: st.canvas.idx - 1, selIds: [], guides: snap.guides, zoom: snap.zoom, pan: snap.pan } });
+    scheduleRemoteCanvasSave();
+  },
+  redo: () => {
+    const st = get();
+    if (st.canvas.idx >= st.canvas.history.length - 1) return;
     const idx = st.canvas.idx + 1;
-    const snap = JSON.parse(st.canvas.history[idx].payload as string) as { screens: Screen[]; guides: Guide[]; zoom: number; pan: { x: number; y: number } };
-    snap.screens.forEach((s, i) => { SCREENS[i].nodes = s.nodes; SCREENS[i].w = s.w; SCREENS[i].h = s.h; });
-    return { canvas: { ...st.canvas, idx, selIds: [], guides: snap.guides, zoom: snap.zoom, pan: snap.pan } };
-  }),
+    const value = st.canvas.history[idx].payload;
+    const snap = (typeof value === "string" ? JSON.parse(value) : value) as { screens: Screen[]; guides: Guide[]; zoom: number; pan: { x: number; y: number } };
+    snap.screens.forEach((source) => {
+      const target = SCREENS.find((item) => (source.id && item.id === source.id) || (!source.id && item.projectId === source.projectId && item.name === source.name));
+      if (target) { target.nodes = source.nodes; target.w = source.w; target.h = source.h; }
+    });
+    set({ canvas: { ...st.canvas, idx, selIds: [], guides: snap.guides, zoom: snap.zoom, pan: snap.pan } });
+    scheduleRemoteCanvasSave();
+  },
   addGuide: (orientation, position) => {
     const id = uuid("guide");
     set((st) => ({ canvas: { ...st.canvas, guides: [...st.canvas.guides, { id, orientation, position }] } }));
     get().pushHistory("SET_GUIDE", [id]);
     return id;
   },
-  updateGuide: (id, position) => set((st) => ({
+  updateGuide: (id, position) => { set((st) => ({
     canvas: { ...st.canvas, guides: st.canvas.guides.map((guide) => guide.id === id ? { ...guide, position } : guide) },
-  })),
+  })); scheduleRemoteCanvasSave(); },
   deleteGuide: (id) => {
     set((st) => ({ canvas: { ...st.canvas, guides: st.canvas.guides.filter((guide) => guide.id !== id) } }));
     get().pushHistory("SET_GUIDE", [id]);

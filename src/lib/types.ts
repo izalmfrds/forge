@@ -129,6 +129,20 @@ export interface Screen {
   h: number;
   nodes: CNode[];
   projectId?: string;
+  guides?: Guide[];
+  settings?: Partial<ScreenSettings>;
+  history?: HistoryEntry[];
+}
+
+export interface ScreenSettings {
+  canvasBg: string;
+  canvasBgOpacity: number;
+  showCanvasBg: boolean;
+  showAlignmentGrid: boolean;
+  showRulers: boolean;
+  showMinimap: boolean;
+  zoom?: number;
+  pan?: { x: number; y: number };
 }
 
 export interface Guide {
