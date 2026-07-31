@@ -157,25 +157,25 @@ function LayerItem({
   const [editing, setEditing] = useState(false);
 
   return (
-    <div
-      tabIndex={-1}
-      draggable={!node.locked}
-      onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", node.id); }}
-      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}
-      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onReorder(e.dataTransfer.getData("text/plain"), node.id); }}
-      className={`group select-none rounded-md ${node.selected ? "bg-violet-100" : "hover:bg-zinc-100"} ${node.visible ? "" : "opacity-50"}`}
-      style={{ paddingLeft: depth * 12 }}
-      onMouseDown={(e) => {
-        e.stopPropagation();
-        onSelect(node.id, e.ctrlKey || e.metaKey, e.shiftKey);
-      }}
-      onDoubleClick={(e) => {
-        e.stopPropagation();
-        if (node.locked) return;
-        setEditing(true);
-      }}
-    >
-      <div className="flex items-center gap-1 px-2 py-1.5">
+    <div className={`select-none ${node.visible ? "" : "opacity-50"}`}>
+      <div
+        tabIndex={-1}
+        draggable={!node.locked}
+        onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", node.id); }}
+        onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }}
+        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onReorder(e.dataTransfer.getData("text/plain"), node.id); }}
+        className={`group flex items-center gap-1 rounded-md py-1.5 pr-2 ${node.selected ? "bg-violet-100" : "hover:bg-zinc-100"}`}
+        style={{ paddingLeft: 8 + depth * 12 }}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          onSelect(node.id, e.ctrlKey || e.metaKey, e.shiftKey);
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (node.locked) return;
+          setEditing(true);
+        }}
+      >
         <span className="text-zinc-300 cursor-grab" title="Drag to reorder">⠿</span>
         <DisclosureArrow expanded={node.expanded} hasChildren={node.children.length > 0} onToggle={() => onToggleExpand(node.id)} />
         <LayerIcon type={node.type} />
