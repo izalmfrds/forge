@@ -76,13 +76,12 @@ export default function AIWorkspace() {
     if (!v) return;
     const parts: string[] = [];
     if (attachCount > 0) parts.push(`[attached: ${attachCount} item(s) — ${Object.entries(attach).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(", ")}]`);
-    parts.push(`[model: ${activeModel.label}]`);
     sendChat((parts.join(" ") + " " + v).trim());
     ta.value = ""; autoGrow();
   };
 
   const sendQuickAction = (prompt: string) => {
-    sendChat(`[model: ${activeModel.label}] ${prompt}`);
+    sendChat(prompt);
   };
 
   const focusRequirement = () => {
