@@ -24,7 +24,11 @@ const COL_DOT: Record<string, string> = {
 export default function Kanban() {
   const p = useStore((s) => s.current());
   const sendToKanban = useStore((s) => s.sendToKanban);
+  const moveKanbanCard = useStore((s) => s.moveKanbanCard);
   const [syncing, setSyncing] = useState(false);
+  const [syncSummary, setSyncSummary] = useState("");
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
   if (!p) return null;
   const kb = p.kanban || { backlog: [], todo: [], progress: [], done: [] };
   const total = kb.backlog.length + kb.todo.length + kb.progress.length + kb.done.length;
@@ -33,9 +37,22 @@ export default function Kanban() {
     if (syncing || !p.requirement) return;
     setSyncing(true);
     try {
-      await sendToKanban(p.id);
+      const result = await sendToKanban(p.id);
+      if (result) setSyncSummary(`${result.added} added · ${result.updated} updated · ${result.obsolete} obsolete`);
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const dropCard = async (status: KanbanCard["status"], index: number) => {
+    if (!draggedId || movingId) return;
+    const cardId = draggedId;
+    setDraggedId(null);
+    setMovingId(cardId);
+    try {
+      await moveKanbanCard(p.id, cardId, status, index);
+    } finally {
+      setMovingId(null);
     }
   };
 
@@ -74,6 +91,7 @@ export default function Kanban() {
           </button>
         )}
         <div className="ml-auto flex gap-2">
+          {syncSummary && <span className="self-center text-[11px] text-zinc-500">{syncSummary}</span>}
           <span className="inline-flex items-center gap-2 rounded-lg bg-violet-50 px-3.5 py-1.5 text-[12px] font-semibold text-violet-700">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-60" />
@@ -114,11 +132,23 @@ export default function Kanban() {
                   <span className="text-sm font-semibold text-zinc-700">{col.label}</span>
                   <span className="ml-auto text-[11px] font-medium text-zinc-400 bg-white border border-zinc-200 rounded-full px-2 py-0.5">{cards.length}</span>
                 </div>
-                <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto p-3 flex flex-col gap-2.5">
+                <div
+                  className={`flex-1 min-h-0 overscroll-contain overflow-y-auto p-3 flex flex-col gap-2.5 ${draggedId ? "bg-zinc-200/40" : ""}`}
+                  onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }}
+                  onDrop={(event) => { event.preventDefault(); void dropCard(col.key as KanbanCard["status"], cards.length); }}
+                >
                   {cards.length === 0 ? (
                     <div className="text-center text-[12px] text-zinc-400 py-8 border border-dashed border-zinc-200 rounded-xl">Drop tasks here</div>
                   ) : (
-                    cards.map((c) => <Card key={c.id} c={c} />)
+                    cards.map((c, index) => (
+                      <div
+                        key={c.id}
+                        onDragOver={(event) => { if (!c.obsolete) { event.preventDefault(); event.stopPropagation(); } }}
+                        onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropCard(col.key as KanbanCard["status"], index); }}
+                      >
+                        <Card c={c} moving={movingId === c.id} onDragStart={() => setDraggedId(c.id)} onDragEnd={() => setDraggedId(null)} />
+                      </div>
+                    ))
                   )}
                 </div>
               </div>
@@ -130,15 +160,21 @@ export default function Kanban() {
   );
 }
 
-function Card({ c }: { c: KanbanCard }) {
+function Card({ c, moving, onDragStart, onDragEnd }: { c: KanbanCard; moving: boolean; onDragStart: () => void; onDragEnd: () => void }) {
   const st = styleFor(c.canvas ?? undefined);
   return (
-    <div className="group relative bg-white border border-zinc-200 rounded-xl p-3 pl-4 text-[13px] leading-relaxed hover:border-zinc-900 hover:shadow-sm transition cursor-grab active:cursor-grabbing">
+    <div
+      draggable={!c.obsolete && !moving}
+      onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", c.id); onDragStart(); }}
+      onDragEnd={onDragEnd}
+      className={`group relative bg-white border border-zinc-200 rounded-xl p-3 pl-4 text-[13px] leading-relaxed transition ${c.obsolete ? "opacity-50 cursor-not-allowed" : "hover:border-zinc-900 hover:shadow-sm cursor-grab active:cursor-grabbing"} ${moving ? "animate-pulse" : ""}`}
+    >
       <span className={`absolute left-0 top-2 bottom-2 w-1 rounded-full ${st.bar}`} />
       <div className="text-zinc-800">{c.title}</div>
       <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
         {c.canvas && <span className={`text-[10px] font-semibold uppercase tracking-wide rounded px-1.5 py-0.5 ${st.chip}`}>{c.canvas}</span>}
         {c.reqRef && <span className="text-[10px] font-mono text-zinc-400">{c.reqRef}</span>}
+        {c.obsolete && <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-600">Obsolete</span>}
       </div>
     </div>
   );

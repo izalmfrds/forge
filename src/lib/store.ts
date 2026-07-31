@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry } from "./types";
-import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, mapRequirementSnapshots, setAccessToken } from "./api";
+import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, mapRequirementSnapshots, setAccessToken, type KanbanSyncResult } from "./api";
 
 export const STAGES = ["Brief", "Design", "Build", "Launch", "Scale"];
 
@@ -89,7 +89,8 @@ interface StoreState {
   current: () => Project | undefined;
   aiLog: Record<string, { role: "ai" | "user"; text: string; at?: number }[]>;
   sendChat: (text: string, model?: string, attachments?: Record<string, number>) => Promise<void>;
-  sendToKanban: (id: string) => Promise<void>;
+  sendToKanban: (id: string) => Promise<KanbanSyncResult | void>;
+  moveKanbanCard: (projectId: string, cardId: string, status: KanbanCard["status"], index: number) => Promise<void>;
 }
 
 export const useStore = create<StoreState>((set, get) => ({
@@ -225,9 +226,10 @@ export const useStore = create<StoreState>((set, get) => ({
   sendToKanban: async (id) => {
     if (apiEnabled) {
       try {
-        await forgeApi.syncKanban(id);
+        const result = await forgeApi.syncKanban(id);
         await loadProjectDetail(id, set);
         set({ apiError: null });
+        return result;
       } catch (error) {
         set({ apiError: errorMessage(error) });
         throw error;
@@ -247,6 +249,41 @@ export const useStore = create<StoreState>((set, get) => ({
       { version, requirement: snapshot, sentAt: Date.now() },
     ].sort((a, b) => a.version - b.version);
     set({ projects: [...st.projects] });
+  },
+  moveKanbanCard: async (projectId, cardId, targetStatus, requestedIndex) => {
+    const state = get();
+    const project = state.projects.find((item) => item.id === projectId);
+    if (!project?.kanban) return;
+    const statuses: KanbanCard["status"][] = ["backlog", "todo", "progress", "done"];
+    const previous = Object.fromEntries(statuses.map((status) => [status, project.kanban![status].map((card) => ({ ...card }))])) as NonNullable<Project["kanban"]>;
+    const next = Object.fromEntries(statuses.map((status) => [status, project.kanban![status].map((card) => ({ ...card }))])) as NonNullable<Project["kanban"]>;
+    let moving: KanbanCard | undefined;
+    let sourceStatus: KanbanCard["status"] | undefined;
+    let sourceIndex = -1;
+    for (const status of statuses) {
+      const found = next[status].findIndex((card) => card.id === cardId);
+      if (found >= 0) {
+        sourceStatus = status;
+        sourceIndex = found;
+        moving = next[status].splice(found, 1)[0];
+        break;
+      }
+    }
+    if (!moving || moving.obsolete) return;
+    let targetIndex = Math.max(0, Math.min(requestedIndex, next[targetStatus].length));
+    if (sourceStatus === targetStatus && sourceIndex < requestedIndex) targetIndex = Math.max(0, targetIndex - 1);
+    moving.status = targetStatus;
+    next[targetStatus].splice(targetIndex, 0, moving);
+    for (const status of statuses) next[status].forEach((card, order) => { card.status = status; card.order = order; });
+    set((current) => ({ projects: current.projects.map((item) => item.id === projectId ? { ...item, kanban: next } : item), apiError: null }));
+    try {
+      const cards = statuses.flatMap((status) => next[status].map((card, order) => ({ id: card.id, status, order })));
+      const persisted = await forgeApi.reorderKanban(projectId, cards);
+      set((current) => ({ projects: current.projects.map((item) => item.id === projectId ? { ...item, kanban: persisted } : item), apiError: null }));
+    } catch (error) {
+      set((current) => ({ projects: current.projects.map((item) => item.id === projectId ? { ...item, kanban: previous } : item), apiError: errorMessage(error) }));
+      throw error;
+    }
   },
 }));
 

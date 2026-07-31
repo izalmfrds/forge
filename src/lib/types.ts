@@ -26,6 +26,10 @@ export interface KanbanCard {
   title: string;
   canvas?: string | null;
   reqRef?: string;
+  requirementKey?: string | null;
+  requirementVersion?: number | null;
+  obsolete?: boolean;
+  order?: number;
   status: "backlog" | "todo" | "progress" | "done";
 }
 

@@ -72,7 +72,11 @@ export const forgeApi = {
     request<ApiChatResult>("/api/ai/chat", {
       method: "POST", body: JSON.stringify({ projectId, text, model, attachments }),
     }),
-  syncKanban: (projectId: string) => request<{ added: number; version: number }>(`/api/projects/${projectId}/kanban/sync`, { method: "POST" }),
+  syncKanban: (projectId: string) => request<KanbanSyncResult>(`/api/projects/${projectId}/kanban/sync`, { method: "POST" }),
+  reorderKanban: (projectId: string, cards: { id: string; status: KanbanCard["status"]; order: number }[]) =>
+    request<NonNullable<Project["kanban"]>>(`/api/projects/${projectId}/kanban/reorder`, {
+      method: "PATCH", body: JSON.stringify({ cards }),
+    }),
   listScreens: (projectId: string) => request<ApiScreen[]>(`/api/projects/${projectId}/screens`),
   createScreen: (projectId: string, name: string, w = 1440, h = 1024) => request<ApiScreen>(`/api/projects/${projectId}/screens`, {
     method: "POST", body: JSON.stringify({ name, w, h }),
@@ -90,6 +94,7 @@ export const forgeApi = {
 };
 
 export type ApiScreen = { id: string; name: string; w: number; h: number };
+export type KanbanSyncResult = { added: number; updated: number; obsolete: number; version: number };
 
 type ApiRequirement = Requirement & { version?: number; updatedAt?: string; createdAt?: string };
 
