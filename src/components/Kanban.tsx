@@ -51,6 +51,8 @@ export default function Kanban() {
     setMovingId(cardId);
     try {
       await moveKanbanCard(p.id, cardId, status, index);
+    } catch {
+      // The store restores the previous board and exposes the API error.
     } finally {
       setMovingId(null);
     }
