@@ -16,19 +16,32 @@ export default function Home() {
   const canvasMode = useCanvas((s) => s.canvas.mode);
   const canvasScreen = useCanvas((s) => s.canvas.screen);
   const [navigationReady, setNavigationReady] = useState(false);
+  const [locationRestored, setLocationRestored] = useState(false);
   const [tourStep, setTourStep] = useState<number | null>(null);
   const apiEnabled = useStore((s) => s.apiEnabled);
   const apiReady = useStore((s) => s.apiReady);
   const authRequired = useStore((s) => s.authRequired);
   const bootstrapApi = useStore((s) => s.bootstrapApi);
+  const currentId = useStore((s) => s.currentId);
+  const openProject = useStore((s) => s.openProject);
 
   useEffect(() => { void bootstrapApi(); }, [bootstrapApi]);
 
   useEffect(() => {
+    setNavigationReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!navigationReady || (apiEnabled && !apiReady) || locationRestored) return;
     try {
       const saved = window.sessionStorage.getItem("forge:location");
-      const location = saved ? JSON.parse(saved) as { view?: string; canvasMode?: "board" | "screen"; canvasScreen?: string } : null;
-      const reopenCanvas = window.location.hash === "#design" || location?.view === "design";
+      const location = saved ? JSON.parse(saved) as { view?: string; currentId?: string; canvasScreen?: string } : null;
+      const targetView = location?.view;
+      if (!authRequired && location?.currentId && ["ai", "kanban", "design"].includes(targetView || "")) {
+        openProject(location.currentId);
+        if (targetView && targetView !== "ai") setView(targetView as "kanban" | "design");
+      }
+      const reopenCanvas = window.location.hash === "#design" || targetView === "design";
       if (reopenCanvas) {
         if (location?.canvasScreen) useCanvas.getState().setCanvasScreen(location.canvasScreen);
         useCanvas.getState().setCanvasMode("screen");
@@ -37,21 +50,21 @@ export default function Home() {
     } catch {
       window.sessionStorage.removeItem("forge:location");
     } finally {
-      setNavigationReady(true);
+      setLocationRestored(true);
     }
-  }, [setView]);
+  }, [apiEnabled, apiReady, authRequired, locationRestored, navigationReady, openProject, setView]);
 
   useEffect(() => {
-    if (!navigationReady) return;
+    if (!navigationReady || !locationRestored) return;
     if (view === "design" && canvasMode !== "screen") {
       useCanvas.getState().setCanvasMode("screen");
       return;
     }
-    window.sessionStorage.setItem("forge:location", JSON.stringify({ view, canvasScreen }));
+    window.sessionStorage.setItem("forge:location", JSON.stringify({ view, currentId, canvasScreen }));
     const nextHash = view === "design" ? "#design" : "";
     const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
     window.history.replaceState(window.history.state, "", nextUrl);
-  }, [canvasMode, canvasScreen, navigationReady, view]);
+  }, [canvasMode, canvasScreen, currentId, locationRestored, navigationReady, view]);
 
   useEffect(() => {
     if (!navigationReady || view !== "projects" || tourStep !== null) return;
@@ -62,7 +75,7 @@ export default function Home() {
     setView(prevView || "projects");
   };
 
-  if (!navigationReady || (apiEnabled && !apiReady)) return <div className="h-screen bg-zinc-50" />;
+  if (!navigationReady || !locationRestored || (apiEnabled && !apiReady)) return <div className="h-screen bg-zinc-50" />;
   if (apiEnabled && authRequired) return <AuthGate />;
 
   return (

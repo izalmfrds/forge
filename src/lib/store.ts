@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry } from "./types";
-import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, setAccessToken } from "./api";
+import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, mapRequirementSnapshots, setAccessToken } from "./api";
 
 export const STAGES = ["Brief", "Design", "Build", "Launch", "Scale"];
 
@@ -255,8 +255,22 @@ async function loadProjectDetail(
   set: (partial: Partial<StoreState> | ((state: StoreState) => Partial<StoreState>)) => void,
 ) {
   try {
-    const detail = mapProject(await forgeApi.getProject(id));
-    set((state) => ({ projects: state.projects.map((project) => project.id === id ? { ...project, ...detail } : project), apiError: null }));
+    const [projectPayload, chatPayload, requirementPayload] = await Promise.all([
+      forgeApi.getProject(id),
+      forgeApi.getChatHistory(id),
+      forgeApi.getRequirementHistory(id),
+    ]);
+    const detail = {
+      ...mapProject(projectPayload),
+      requirementHistory: mapRequirementSnapshots(requirementPayload),
+    };
+    set((state) => ({
+      projects: state.projects.map((project) => project.id === id ? { ...project, ...detail } : project),
+      aiLog: chatPayload.items.length
+        ? { ...state.aiLog, [id]: chatPayload.items.map(({ role, text, at }) => ({ role, text, at })) }
+        : state.aiLog,
+      apiError: null,
+    }));
   } catch (error) {
     set({ apiError: errorMessage(error) });
     if (error instanceof ApiError && error.status === 401) set({ authRequired: true, user: null });

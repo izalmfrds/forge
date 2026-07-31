@@ -64,6 +64,10 @@ export const forgeApi = {
   createProject: (name: string, desc: string) => request<ApiProject>("/api/projects", {
     method: "POST", body: JSON.stringify({ name, desc, type: "Project" }),
   }),
+  getChatHistory: (projectId: string, limit = 100, cursor?: string) =>
+    request<ApiChatHistory>(`/api/ai/chat/${projectId}?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
+  getRequirementHistory: (projectId: string) =>
+    request<ApiRequirementHistory>(`/api/projects/${projectId}/requirement`),
   chat: (projectId: string, text: string, model?: string, attachments?: Record<string, number>) =>
     request<ApiChatResult>("/api/ai/chat", {
       method: "POST", body: JSON.stringify({ projectId, text, model, attachments }),
@@ -88,6 +92,23 @@ export const forgeApi = {
 export type ApiScreen = { id: string; name: string; w: number; h: number };
 
 type ApiRequirement = Requirement & { version?: number; updatedAt?: string; createdAt?: string };
+
+type ApiRequirementVersion = ApiRequirement & {
+  id: string;
+  version: number;
+  sentAt?: string | null;
+  snapshots?: { version: number; requirementData: Requirement; sentAt: string }[];
+};
+
+type ApiRequirementHistory = {
+  current?: ApiRequirementVersion | null;
+  history: ApiRequirementVersion[];
+};
+
+type ApiChatHistory = {
+  items: { id: string; role: "ai" | "user"; text: string; model?: string | null; at: number }[];
+  nextCursor?: string | null;
+};
 
 type ApiProject = Omit<Project, "stage" | "reqUpdatedAt"> & {
   stage: number;
@@ -130,6 +151,27 @@ export function mapRequirement(requirement: ApiRequirement): Requirement {
     ac: requirement.ac || [],
     rules: requirement.rules || [],
   };
+}
+
+export function mapRequirementSnapshots(payload: ApiRequirementHistory) {
+  const snapshots = new Map<number, { version: number; requirement: Requirement; sentAt: number }>();
+  for (const version of payload.history || []) {
+    for (const snapshot of version.snapshots || []) {
+      snapshots.set(snapshot.version, {
+        version: snapshot.version,
+        requirement: mapRequirement(snapshot.requirementData as ApiRequirement),
+        sentAt: new Date(snapshot.sentAt).getTime(),
+      });
+    }
+    if (!snapshots.has(version.version) && version.sentAt) {
+      snapshots.set(version.version, {
+        version: version.version,
+        requirement: mapRequirement(version),
+        sentAt: new Date(version.sentAt).getTime(),
+      });
+    }
+  }
+  return Array.from(snapshots.values()).sort((a, b) => a.version - b.version);
 }
 
 function mapKanban(kanban: NonNullable<Project["kanban"]>) {
