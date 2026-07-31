@@ -270,6 +270,14 @@ const canvasSource = fs.readFileSync(path.join(process.cwd(), "src/components/De
 assert.match(canvasSource, /data-selection-overlay="true"/, "Selection chrome is rendered in a dedicated canvas overlay");
 assert.doesNotMatch(canvasSource, /selected\s*\?\s*["'`][^"'`]*\bz-\d+/, "Selection does not assign a foreground z-index to the selected object");
 
+const latestSnapshot = JSON.parse(api().canvas.history.at(-1).payload);
+assert.equal(latestSnapshot.version, 2, "Canvas history uses the compact snapshot format");
+assert.ok(latestSnapshot.screen, "Compact history stores only the active screen");
+assert.equal(latestSnapshot.screens, undefined, "Canvas history never embeds every screen");
+assert.equal(latestSnapshot.screen.history, undefined, "A history snapshot never recursively embeds older history");
+assert.match(source, /forgeApi\.saveScreenDocument/, "Canvas persistence uses the atomic document endpoint");
+assert.doesNotMatch(source, /JSON\.stringify\(\{\s*screens:\s*SCREENS/, "Canvas snapshots cannot recursively serialize screen history");
+
 console.log("canvas smoke test passed");
 }
 

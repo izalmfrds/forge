@@ -81,7 +81,19 @@ export const forgeApi = {
   createScreen: (projectId: string, name: string, w = 1440, h = 1024, settings?: Partial<ScreenSettings>) => request<ApiScreen>(`/api/projects/${projectId}/screens`, {
     method: "POST", body: JSON.stringify({ name, w, h, settings }),
   }),
-  getScreenDocument: (screenId: string) => request<{ id: string; nodes: CNode[]; guides: Guide[]; settings?: Partial<ScreenSettings> }>(`/api/screens/${screenId}/nodes`),
+  getScreenDocument: (screenId: string) => request<{ id: string; nodes: CNode[]; guides: Guide[]; settings?: Partial<ScreenSettings>; revision: number }>(`/api/screens/${screenId}/nodes`),
+  saveScreenDocument: (screenId: string, input: {
+    revision: number;
+    name: string;
+    w: number;
+    h: number;
+    nodes: CNode[];
+    guides: Guide[];
+    settings: Partial<ScreenSettings>;
+    history?: Pick<HistoryEntry, "action" | "payload" | "inverse" | "affectedIds">;
+  }) => request<{ id: string; name: string; w: number; h: number; revision: number; stale: boolean; updatedAt: string }>(`/api/screens/${screenId}/document`, {
+    method: "PUT", body: JSON.stringify(input),
+  }),
   saveScreenNodes: (screenId: string, nodes: CNode[]) => request(`/api/screens/${screenId}/nodes`, {
     method: "PUT", body: JSON.stringify({ nodes }),
   }),
@@ -95,7 +107,7 @@ export const forgeApi = {
   duplicateScreen: (screenId: string, name: string) => request<ApiScreen>(`/api/screens/${screenId}/duplicate`, {
     method: "POST", body: JSON.stringify({ name }),
   }),
-  getScreenHistory: (screenId: string, limit = 100) => request<ApiHistoryEntry[]>(`/api/screens/${screenId}/history?limit=${limit}`),
+  getScreenHistory: (screenId: string, limit = 50) => request<ApiHistoryEntry[]>(`/api/screens/${screenId}/history?limit=${limit}`),
   saveScreenHistory: (screenId: string, entry: HistoryEntry) => request<ApiHistoryEntry>(`/api/screens/${screenId}/history`, {
     method: "POST",
     body: JSON.stringify({ action: entry.action, payload: entry.payload, inverse: entry.inverse, affectedIds: entry.affectedIds }),
@@ -112,7 +124,7 @@ export const forgeApi = {
   }),
 };
 
-export type ApiScreen = { id: string; name: string; w: number; h: number; settings?: Partial<ScreenSettings> };
+export type ApiScreen = { id: string; name: string; w: number; h: number; revision: number; settings?: Partial<ScreenSettings> };
 type ApiHistoryEntry = { id: string; action: HistoryEntry["action"]; payload: unknown; inverse: unknown; affectedIds: string[]; createdAt: string };
 export type KanbanSyncResult = { added: number; updated: number; obsolete: number; version: number };
 

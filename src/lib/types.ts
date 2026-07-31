@@ -183,6 +183,7 @@ export interface CNode {
 
 export interface Screen {
   id?: string;
+  revision?: number;
   name: string;
   w: number;
   h: number;

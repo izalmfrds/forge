@@ -458,11 +458,31 @@ export default function DesignCanvas({ onBack }: { onBack?: () => void } = {}) {
   }, [addNode, setActiveTool, updateNode]);
 
   const readImageFile = useCallback((file: File, point: { x: number; y: number }, index = 0) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") insertImageSource(reader.result, file.name || "Image", point, index);
+    const insertBlob = (blob: Blob) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") insertImageSource(reader.result, file.name || "Image", point, index);
+      };
+      reader.readAsDataURL(blob);
     };
-    reader.readAsDataURL(file);
+    if (file.size > 12 * 1024 * 1024) {
+      useStore.setState({ apiError: "Image is too large. Use a file smaller than 12 MB." });
+      return;
+    }
+    if (file.size <= 750 * 1024 || /svg|gif/i.test(file.type)) {
+      insertBlob(file);
+      return;
+    }
+    void createImageBitmap(file).then((bitmap) => {
+      const maxDimension = 2000;
+      const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      canvas.toBlob((blob) => insertBlob(blob || file), "image/webp", 0.82);
+    }).catch(() => insertBlob(file));
   }, [insertImageSource]);
 
   const onCanvasDrop = (e: React.DragEvent<HTMLDivElement>) => {
