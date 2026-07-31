@@ -4,26 +4,21 @@ import { useStore, STAGES } from "@/lib/store";
 import RequirementPanel from "./RequirementPanel";
 
 const MODELS = [
-  { id: "gpt-4o", label: "GPT-4o", hint: "OpenAI" },
-  { id: "claude-3.5-sonnet", label: "Claude 3.5 Sonnet", hint: "Anthropic" },
-  { id: "claude-3-opus", label: "Claude 3 Opus", hint: "Anthropic" },
-  { id: "gemini-1.5-pro", label: "Gemini 1.5 Pro", hint: "Google" },
-  { id: "gpt-4o-mini", label: "GPT-4o mini", hint: "OpenAI" },
-  { id: "llama-3.1-70b", label: "Llama 3.1 70B", hint: "Meta" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", hint: "Google · Free tier" },
+  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", hint: "Google" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", hint: "Google" },
+  { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", hint: "Google" },
+  { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash", hint: "Google" },
 ];
 
 type LLMSettings = {
   provider: string;
   modelName: string;
-  endpoint: string;
-  apiKey: string;
 };
 
 const DEFAULT_LLM_SETTINGS: LLMSettings = {
-  provider: "Anthropic",
-  modelName: "Claude 3.5 Sonnet",
-  endpoint: "",
-  apiKey: "",
+  provider: "Google",
+  modelName: "gemini-2.5-flash-lite",
 };
 
 type AttachKind = "file" | "folder" | "knowledge";
@@ -44,7 +39,7 @@ export default function AIWorkspace() {
   const sendChat = useStore((s) => s.sendChat);
   const setView = useStore((s) => s.setView);
 
-  const [model, setModel] = useState("claude-3.5-sonnet");
+  const [model, setModel] = useState("gemini-2.5-flash-lite");
   const [modelOpen, setModelOpen] = useState(false);
   const [modelQ, setModelQ] = useState("");
   const [attach, setAttach] = useState<Record<AttachKind, number>>({ file: 0, folder: 0, knowledge: 0 });
@@ -53,6 +48,7 @@ export default function AIWorkspace() {
   const [dragFiles, setDragFiles] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [llmSettings, setLlmSettings] = useState<LLMSettings>(DEFAULT_LLM_SETTINGS);
+  const [sending, setSending] = useState(false);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -76,9 +72,8 @@ export default function AIWorkspace() {
     try {
       const saved = window.localStorage.getItem("forge:llm-settings");
       const metadata = saved ? JSON.parse(saved) as Partial<LLMSettings> : {};
-      const apiKey = window.sessionStorage.getItem("forge:llm-api-key") || "";
-      setLlmSettings({ ...DEFAULT_LLM_SETTINGS, ...metadata, apiKey });
-      if (metadata.modelName) setModel("custom");
+      setLlmSettings({ ...DEFAULT_LLM_SETTINGS, ...metadata });
+      if (metadata.modelName) setModel(metadata.modelName);
     } catch {
       // Invalid local data falls back to the built-in model configuration.
     }
@@ -86,8 +81,8 @@ export default function AIWorkspace() {
 
   if (!p) return null;
   const log = aiLog || [{ role: "ai" as const, text: `Requirement is live for ${p.name}. Ask me to draft the brief, generate the PRD, or run an impact analysis.` }];
-  const availableModels = llmSettings.modelName
-    ? [{ id: "custom", label: llmSettings.modelName, hint: llmSettings.provider || "Custom" }, ...MODELS]
+  const availableModels = llmSettings.modelName && !MODELS.some((item) => item.id === llmSettings.modelName)
+    ? [{ id: llmSettings.modelName, label: llmSettings.modelName, hint: llmSettings.provider || "Custom" }, ...MODELS]
     : MODELS;
   const activeModel = availableModels.find((m) => m.id === model) || MODELS[1];
   const attachCount = attach.file + attach.folder + attach.knowledge;
@@ -101,18 +96,28 @@ export default function AIWorkspace() {
     ta.style.height = Math.min(ta.scrollHeight, 160) + "px";
   };
 
-  const submit = () => {
+  const submit = async () => {
     const ta = taRef.current; if (!ta) return;
     const v = ta.value.trim();
     if (!v) return;
     const parts: string[] = [];
     if (attachCount > 0) parts.push(`[attached: ${attachCount} item(s) — ${Object.entries(attach).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(", ")}]`);
-    sendChat((parts.join(" ") + " " + v).trim());
+    setSending(true);
+    try {
+      await sendChat((parts.join(" ") + " " + v).trim(), model, attach);
+    } catch {
+      // The store appends a visible error response to the conversation.
+    } finally {
+      setSending(false);
+    }
     ta.value = ""; autoGrow();
   };
 
-  const sendQuickAction = (prompt: string) => {
-    sendChat(prompt);
+  const sendQuickAction = async (prompt: string) => {
+    setSending(true);
+    try { await sendChat(prompt, model); }
+    catch { /* Error is shown in chat. */ }
+    finally { setSending(false); }
   };
 
   const focusRequirement = () => {
@@ -138,18 +143,13 @@ export default function AIWorkspace() {
     const clean = {
       provider: next.provider.trim(),
       modelName: next.modelName.trim(),
-      endpoint: next.endpoint.trim(),
-      apiKey: next.apiKey.trim(),
     };
     setLlmSettings(clean);
     window.localStorage.setItem("forge:llm-settings", JSON.stringify({
       provider: clean.provider,
       modelName: clean.modelName,
-      endpoint: clean.endpoint,
     }));
-    if (clean.apiKey) window.sessionStorage.setItem("forge:llm-api-key", clean.apiKey);
-    else window.sessionStorage.removeItem("forge:llm-api-key");
-    setModel("custom");
+    setModel(clean.modelName);
     setSettingsOpen(false);
   };
 
@@ -259,7 +259,7 @@ export default function AIWorkspace() {
                   <circle cx="12" cy="12" r="3" />
                   <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.1A1.7 1.7 0 0 0 8.5 19.3a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3V9.6h.1A1.7 1.7 0 0 0 4.7 8.5a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1A1.7 1.7 0 0 0 15.5 4.7a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.12.4.34.75.66 1 .3.25.68.4 1.08.4H21v4h-.1A1.7 1.7 0 0 0 19.4 15Z" />
                 </svg>
-                {llmSettings.apiKey && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-zinc-900 ring-2 ring-white" />}
+                <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-white" />
               </button>
 
               {/* model searchable dropdown */}
@@ -310,10 +310,11 @@ export default function AIWorkspace() {
               <button
                 type="button"
                 onClick={submit}
+                disabled={sending}
                 className="bg-zinc-900 text-white rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-2 hover:bg-black hover:scale-[1.03] active:scale-95 transition-transform duration-150"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" /></svg>
-                Send
+                {sending ? "Thinking…" : "Send"}
               </button>
             </div>
 
@@ -353,7 +354,6 @@ export default function AIWorkspace() {
 
 function LLMSettingsDialog({ value, onClose, onSave }: { value: LLMSettings; onClose: () => void; onSave: (value: LLMSettings) => void }) {
   const [draft, setDraft] = useState(value);
-  const [showKey, setShowKey] = useState(false);
   const valid = Boolean(draft.provider.trim() && draft.modelName.trim());
 
   return (
@@ -372,7 +372,7 @@ function LLMSettingsDialog({ value, onClose, onSave }: { value: LLMSettings; onC
             <input
               value={draft.provider}
               onChange={(event) => setDraft((current) => ({ ...current, provider: event.target.value }))}
-              placeholder="e.g. OpenAI, Anthropic, Google"
+              placeholder="Google"
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
             />
           </SettingsField>
@@ -380,36 +380,12 @@ function LLMSettingsDialog({ value, onClose, onSave }: { value: LLMSettings; onC
             <input
               value={draft.modelName}
               onChange={(event) => setDraft((current) => ({ ...current, modelName: event.target.value }))}
-              placeholder="e.g. GPT-4.1"
+              placeholder="e.g. gemini-2.5-flash-lite"
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
             />
           </SettingsField>
-          <SettingsField label="API endpoint" optional>
-            <input
-              value={draft.endpoint}
-              onChange={(event) => setDraft((current) => ({ ...current, endpoint: event.target.value }))}
-              placeholder="https://api.example.com/v1"
-              className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-            />
-          </SettingsField>
-          <SettingsField label="API key">
-            <div className="flex rounded-xl border border-zinc-300 focus-within:border-zinc-900 focus-within:ring-1 focus-within:ring-zinc-900">
-              <input
-                type={showKey ? "text" : "password"}
-                value={draft.apiKey}
-                onChange={(event) => setDraft((current) => ({ ...current, apiKey: event.target.value }))}
-                placeholder="Enter API key"
-                autoComplete="off"
-                spellCheck={false}
-                className="min-w-0 flex-1 rounded-l-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-              <button type="button" onClick={() => setShowKey((current) => !current)} className="px-3 text-[11px] font-medium text-zinc-500 hover:text-zinc-900">
-                {showKey ? "Hide" : "Show"}
-              </button>
-            </div>
-          </SettingsField>
-          <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-[11px] leading-5 text-zinc-500">
-            API key hanya disimpan selama tab browser ini terbuka. Untuk production, simpan key di server atau secret manager dan jangan pernah mengeksposnya ke client.
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-[11px] leading-5 text-emerald-800">
+            Gemini tersambung melalui Forge Backend. API key dikelola sebagai secret di server/Vercel dan tidak pernah disimpan atau dikirim ke browser.
           </div>
         </div>
 

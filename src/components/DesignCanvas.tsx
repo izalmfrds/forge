@@ -1,6 +1,6 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useCanvas, getScreen, findNodeById, SCREENS, useStore } from "@/lib/store";
+import { useCanvas, getScreen, findNodeById, SCREENS, useStore, loadRemoteCanvas } from "@/lib/store";
 import type { CNode } from "@/lib/types";
 import LayersPanel from "./LayersPanel";
 import InspectorPanel from "./InspectorPanel";
@@ -153,6 +153,7 @@ export default function DesignCanvas({ onBack }: { onBack?: () => void } = {}) {
   const activeTool = useCanvas((s) => s.activeTool);
   const setActiveTool = useCanvas((s) => s.setActiveTool);
   const currentProjectId = useStore((s) => s.currentId);
+  const apiEnabled = useStore((s) => s.apiEnabled);
   const activeToolLabel = TOOLBAR_ITEMS.find((tool) => tool.key === activeTool)?.label ?? "Move";
 
   const screen = getScreen(canvas.screen)!;
@@ -178,6 +179,11 @@ export default function DesignCanvas({ onBack }: { onBack?: () => void } = {}) {
   const preferInternalPaste = useRef(false);
   const previousTool = useRef<ToolKey>("move");
   const initialProjectScreenResolved = useRef(false);
+
+  useEffect(() => {
+    if (!apiEnabled || !currentProjectId) return;
+    void loadRemoteCanvas(currentProjectId);
+  }, [apiEnabled, currentProjectId]);
 
   const selectTool = useCallback((tool: ToolKey) => {
     setActiveTool(tool);

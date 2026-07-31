@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry } from "./types";
+import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, setAccessToken } from "./api";
 
 export const STAGES = ["Brief", "Design", "Build", "Launch", "Scale"];
 
@@ -70,29 +71,92 @@ function seedProjects(): Project[] {
 
 interface StoreState {
   projects: Project[];
+  apiEnabled: boolean;
+  apiReady: boolean;
+  authRequired: boolean;
+  apiError: string | null;
+  user: { id: string; email: string; name?: string } | null;
+  bootstrapApi: () => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
+  logout: () => void;
   currentId: string | null;
   view: "projects" | "ai" | "kanban" | "design";
   prevView?: "projects" | "ai" | "kanban" | "design";
   setView: (v: "projects" | "ai" | "kanban" | "design") => void;
-  addProject: (name: string, desc?: string) => string | undefined;
+  addProject: (name: string, desc?: string) => Promise<string | undefined>;
   openProject: (id: string) => void;
   current: () => Project | undefined;
   aiLog: Record<string, { role: "ai" | "user"; text: string; at?: number }[]>;
-  sendChat: (text: string) => void;
-  sendToKanban: (id: string) => void;
+  sendChat: (text: string, model?: string, attachments?: Record<string, number>) => Promise<void>;
+  sendToKanban: (id: string) => Promise<void>;
 }
 
 export const useStore = create<StoreState>((set, get) => ({
   projects: seedProjects(),
+  apiEnabled,
+  apiReady: !apiEnabled,
+  authRequired: false,
+  apiError: null,
+  user: null,
+  bootstrapApi: async () => {
+    if (!apiEnabled) return;
+    if (!getAccessToken()) {
+      set({ apiReady: true, authRequired: true, projects: [], currentId: null });
+      return;
+    }
+    try {
+      const [user, projects] = await Promise.all([forgeApi.me(), forgeApi.listProjects()]);
+      set({ user, projects: projects.map(mapProject), currentId: null, apiReady: true, authRequired: false, apiError: null, view: "projects" });
+    } catch (error) {
+      const authRequired = error instanceof ApiError && error.status === 401;
+      set({ apiReady: true, authRequired, apiError: authRequired ? null : errorMessage(error), projects: [], currentId: null });
+    }
+  },
+  login: async (email, password) => {
+    set({ apiError: null });
+    try {
+      const user = await forgeApi.login(email, password);
+      const projects = await forgeApi.listProjects();
+      set({ user, projects: projects.map(mapProject), currentId: null, authRequired: false, apiReady: true, view: "projects" });
+    } catch (error) {
+      set({ apiError: errorMessage(error) });
+      throw error;
+    }
+  },
+  register: async (name, email, password) => {
+    set({ apiError: null });
+    try {
+      const user = await forgeApi.register(name, email, password);
+      set({ user, projects: [], currentId: null, authRequired: false, apiReady: true, view: "projects" });
+    } catch (error) {
+      set({ apiError: errorMessage(error) });
+      throw error;
+    }
+  },
+  logout: () => {
+    setAccessToken(null);
+    set({ user: null, projects: [], currentId: null, authRequired: true, view: "projects", apiError: null });
+  },
   currentId: "ATL",
   view: "projects",
   setView: (v) => {
     const st = get();
     set({ view: v, prevView: v === "design" && st.view !== "design" ? st.view : st.prevView });
   },
-  addProject: (name, desc = "") => {
+  addProject: async (name, desc = "") => {
     const cleanName = name.trim();
     if (!cleanName) return undefined;
+    if (apiEnabled) {
+      try {
+        const created = mapProject(await forgeApi.createProject(cleanName, desc.trim()));
+        set((st) => ({ projects: [created, ...st.projects], apiError: null }));
+        return created.id;
+      } catch (error) {
+        set({ apiError: errorMessage(error) });
+        throw error;
+      }
+    }
     const id = `PRJ-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const project: Project = {
       id,
@@ -109,16 +173,46 @@ export const useStore = create<StoreState>((set, get) => ({
     set((st) => ({ projects: [project, ...st.projects] }));
     return id;
   },
-  openProject: (id) => set({ currentId: id, view: "ai" }),
+  openProject: (id) => {
+    set({ currentId: id, view: "ai", apiError: null });
+    if (apiEnabled) void loadProjectDetail(id, set);
+  },
   current: () => get().projects.find((p) => p.id === get().currentId),
   aiLog: {},
-  sendChat: (text) => {
+  sendChat: async (text, model, attachments) => {
     const st = get();
     const p = st.current();
     if (!p) return;
     const now = Date.now();
     const log = st.aiLog[p.id] || [{ role: "ai" as const, text: `Requirement is live for ${p.name}. Ask me to draft the brief, generate the PRD, or run an impact analysis.`, at: now - 1 }];
     log.push({ role: "user", text, at: now });
+    set({ aiLog: { ...st.aiLog, [p.id]: [...log] }, apiError: null });
+    if (apiEnabled) {
+      try {
+        const response = await forgeApi.chat(p.id, text, model, attachments);
+        const projects = get().projects.map((project) => project.id === p.id ? {
+          ...project,
+          req: true,
+          requirement: mapRequirement(response.requirement),
+          reqVersion: response.requirement.version || (project.reqVersion || 0) + 1,
+          reqUpdatedAt: Date.now(),
+        } : project);
+        const currentLog = get().aiLog[p.id] || log;
+        set({
+          projects,
+          aiLog: { ...get().aiLog, [p.id]: [...currentLog, { role: "ai", text: response.text, at: Date.now() }] },
+          apiError: null,
+        });
+      } catch (error) {
+        const currentLog = get().aiLog[p.id] || log;
+        set({
+          aiLog: { ...get().aiLog, [p.id]: [...currentLog, { role: "ai", text: `Request failed: ${errorMessage(error)}`, at: Date.now() }] },
+          apiError: errorMessage(error),
+        });
+        throw error;
+      }
+      return;
+    }
     if (!p.req) {
       p.requirement = generateRequirement(p);
       log.push({ role: "ai", text: `Requirement created for ${p.name}. PRD, user stories, FR/NFR, acceptance criteria, and business rules are written and live in the panel.`, at: Date.now() });
@@ -128,7 +222,18 @@ export const useStore = create<StoreState>((set, get) => ({
     }
     set({ aiLog: { ...st.aiLog, [p.id]: [...log] } });
   },
-  sendToKanban: (id) => {
+  sendToKanban: async (id) => {
+    if (apiEnabled) {
+      try {
+        await forgeApi.syncKanban(id);
+        await loadProjectDetail(id, set);
+        set({ apiError: null });
+      } catch (error) {
+        set({ apiError: errorMessage(error) });
+        throw error;
+      }
+      return;
+    }
     const st = get();
     const p = st.projects.find((x) => x.id === id);
     if (!p || !p.requirement) return;
@@ -144,6 +249,23 @@ export const useStore = create<StoreState>((set, get) => ({
     set({ projects: [...st.projects] });
   },
 }));
+
+async function loadProjectDetail(
+  id: string,
+  set: (partial: Partial<StoreState> | ((state: StoreState) => Partial<StoreState>)) => void,
+) {
+  try {
+    const detail = mapProject(await forgeApi.getProject(id));
+    set((state) => ({ projects: state.projects.map((project) => project.id === id ? { ...project, ...detail } : project), apiError: null }));
+  } catch (error) {
+    set({ apiError: errorMessage(error) });
+    if (error instanceof ApiError && error.status === 401) set({ authRequired: true, user: null });
+  }
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "Unexpected API error";
+}
 
 function aiReply(p: Project, text: string): string {
   const t = text.toLowerCase();
@@ -751,6 +873,52 @@ function toLocal(n: CNode, p: { x: number; y: number }) {
 
 export function getScreen(name: string): Screen | undefined { return SCREENS.find((s) => s.name === name); }
 
+const canvasSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export async function loadRemoteCanvas(projectId: string) {
+  if (!apiEnabled) return;
+  let screens = await forgeApi.listScreens(projectId);
+  if (!screens.length) screens = [await forgeApi.createScreen(projectId, "Design Canvas")];
+  const documents = await Promise.all(screens.map(async (screen) => ({
+    screen,
+    document: await forgeApi.getScreenDocument(screen.id),
+  })));
+  const remoteScreens: Screen[] = documents.map(({ screen, document }) => ({
+    id: screen.id,
+    projectId,
+    name: screen.name,
+    w: screen.w,
+    h: screen.h,
+    nodes: Array.isArray(document.nodes) ? document.nodes : [],
+  }));
+  const kept = SCREENS.filter((screen) => screen.projectId !== projectId);
+  SCREENS.splice(0, SCREENS.length, ...kept, ...remoteScreens);
+  const first = remoteScreens[0];
+  if (first) {
+    useCanvas.setState((state) => ({
+      canvas: { ...state.canvas, screen: first.name, guides: documents[0].document.guides || [], selIds: [], history: [], idx: -1 },
+    }));
+  }
+}
+
+function scheduleRemoteCanvasSave() {
+  if (!apiEnabled || typeof window === "undefined") return;
+  const projectId = useStore.getState().currentId;
+  const state = useCanvas.getState();
+  const screen = getScreen(state.canvas.screen);
+  if (!projectId || !screen?.id || screen.projectId !== projectId) return;
+  const existing = canvasSaveTimers.get(screen.id);
+  if (existing) clearTimeout(existing);
+  canvasSaveTimers.set(screen.id, setTimeout(() => {
+    void Promise.all([
+      forgeApi.saveScreenNodes(screen.id!, screen.nodes),
+      forgeApi.saveScreenGuides(screen.id!, state.canvas.guides),
+      forgeApi.updateScreen(screen.id!, { name: screen.name, w: Math.round(screen.w), h: Math.round(screen.h) }),
+    ]).catch((error) => useStore.setState({ apiError: errorMessage(error) }));
+    canvasSaveTimers.delete(screen.id!);
+  }, 600));
+}
+
 export function findNodeById(screen: Screen, id: string): CNode | undefined {
   const stack = [...screen.nodes];
   while (stack.length) {
@@ -1192,7 +1360,8 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
     set({ canvas: { ...st.canvas } });
     get().pushHistory("UPDATE_FRAME", [id, targetId]);
   },
-  pushHistory: (action = "UPDATE_FRAME", affectedIds = []) => set((st) => {
+  pushHistory: (action = "UPDATE_FRAME", affectedIds = []) => {
+    set((st) => {
     const history = st.canvas.history.slice(0, st.canvas.idx + 1);
     const payload = JSON.stringify({ screens: SCREENS, guides: st.canvas.guides, zoom: st.canvas.zoom, pan: st.canvas.pan });
     const inverse = st.canvas.idx >= 0 ? st.canvas.history[st.canvas.idx].payload : INITIAL_CANVAS_SNAPSHOT;
@@ -1200,8 +1369,10 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
     history.push({ id: uuid("history"), timestamp: Date.now(), action, payload, inverse, affectedIds });
     let idx = history.length - 1;
     if (history.length > 100) { history.shift(); idx = 99; }
-    return { canvas: { ...st.canvas, history, idx } };
-  }),
+      return { canvas: { ...st.canvas, history, idx } };
+    });
+    scheduleRemoteCanvasSave();
+  },
   commitHistory: (replaceCurrent = false, action = "MOVE_FRAMES", affectedIds = []) => {
     if (!replaceCurrent) {
       get().pushHistory(action, affectedIds);

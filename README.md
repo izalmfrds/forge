@@ -1,5 +1,17 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Backend connection
+
+Panduan deployment Production dan Preview tersedia di [`DEPLOYMENT.md`](./DEPLOYMENT.md).
+
+Copy `.env.example` to `.env.local` and point it at the Forge backend:
+
+```env
+NEXT_PUBLIC_FORGE_API_URL="http://localhost:4000"
+```
+
+When this variable is present, authentication, projects, Gemini AI chat, requirements, and Kanban synchronization use `forge-be`. Without it, the existing in-memory demo mode remains available. Gemini credentials belong only in the backend `GEMINI_API_KEY`; never add them to a `NEXT_PUBLIC_*` variable.
+
 ## Getting Started
 
 First, run the development server:

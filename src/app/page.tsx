@@ -7,6 +7,7 @@ import AIWorkspace from "@/components/AIWorkspace";
 import Kanban from "@/components/Kanban";
 import DesignCanvas from "@/components/DesignCanvas";
 import ProductTour, { TOUR_STORAGE_KEY } from "@/components/ProductTour";
+import AuthGate from "@/components/AuthGate";
 
 export default function Home() {
   const view = useStore((s) => s.view);
@@ -16,6 +17,12 @@ export default function Home() {
   const canvasScreen = useCanvas((s) => s.canvas.screen);
   const [navigationReady, setNavigationReady] = useState(false);
   const [tourStep, setTourStep] = useState<number | null>(null);
+  const apiEnabled = useStore((s) => s.apiEnabled);
+  const apiReady = useStore((s) => s.apiReady);
+  const authRequired = useStore((s) => s.authRequired);
+  const bootstrapApi = useStore((s) => s.bootstrapApi);
+
+  useEffect(() => { void bootstrapApi(); }, [bootstrapApi]);
 
   useEffect(() => {
     try {
@@ -55,7 +62,8 @@ export default function Home() {
     setView(prevView || "projects");
   };
 
-  if (!navigationReady) return <div className="h-screen bg-zinc-50" />;
+  if (!navigationReady || (apiEnabled && !apiReady)) return <div className="h-screen bg-zinc-50" />;
+  if (apiEnabled && authRequired) return <AuthGate />;
 
   return (
     <div className="h-screen flex bg-zinc-50 text-zinc-900">

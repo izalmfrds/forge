@@ -4,6 +4,19 @@ const Module = require("node:module");
 const path = require("node:path");
 const ts = require("typescript");
 
+require.extensions[".ts"] = (module, filename) => {
+  const typescript = fs.readFileSync(filename, "utf8");
+  const javascript = ts.transpileModule(typescript, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+    fileName: filename,
+  }).outputText;
+  module._compile(javascript, filename);
+};
+
 const sourcePath = path.join(process.cwd(), "src/lib/store.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
 const compiled = ts.transpileModule(source, {
@@ -21,26 +34,28 @@ storeModule.paths = Module._nodeModulePaths(process.cwd());
 storeModule._compile(compiled, sourcePath);
 
 const { getScreen, useCanvas, useStore } = storeModule.exports;
+
+async function main() {
 const projectCount = useStore.getState().projects.length;
-const blankProject = useStore.getState().addProject("   ", "Ignored");
+const blankProject = await useStore.getState().addProject("   ", "Ignored");
 assert.equal(blankProject, undefined, "Blank project names are rejected");
 assert.equal(useStore.getState().projects.length, projectCount, "Rejected projects are not added");
-const newProjectId = useStore.getState().addProject("  Forge Mobile  ", "  Mobile workspace  ");
+const newProjectId = await useStore.getState().addProject("  Forge Mobile  ", "  Mobile workspace  ");
 assert.ok(newProjectId, "A valid project receives an ID");
 const newProject = useStore.getState().projects.find((project) => project.id === newProjectId);
 assert.equal(newProject?.name, "Forge Mobile", "Project name is trimmed");
 assert.equal(newProject?.desc, "Mobile workspace", "Optional project description is stored");
 assert.equal(newProject?.prog, 0, "New project starts at zero progress");
 const atlasProject = useStore.getState().projects.find((project) => project.id === "ATL");
-useStore.getState().sendToKanban("ATL");
+await useStore.getState().sendToKanban("ATL");
 assert.equal(atlasProject?.kanbanSyncedVer, atlasProject?.reqVersion, "Sending to Kanban marks the Requirement as synced");
 assert.equal(atlasProject?.requirementHistory?.length, 1, "Sending to Kanban archives the synced Requirement version");
 const firstSyncedVersion = JSON.stringify(atlasProject.requirementHistory[0].requirement);
 const syncedTaskCount = atlasProject.kanban.backlog.length + atlasProject.kanban.todo.length + atlasProject.kanban.progress.length + atlasProject.kanban.done.length;
-useStore.getState().sendChat("Add a functional requirement for audit logs");
+await useStore.getState().sendChat("Add a functional requirement for audit logs");
 assert.notEqual(atlasProject?.kanbanSyncedVer, atlasProject?.reqVersion, "Editing the Requirement marks Kanban for re-sync");
 assert.equal(JSON.stringify(atlasProject.requirementHistory[0].requirement), firstSyncedVersion, "A new prompt does not mutate the Requirement already sent to Kanban");
-useStore.getState().sendToKanban("ATL");
+await useStore.getState().sendToKanban("ATL");
 assert.equal(atlasProject?.kanbanSyncedVer, atlasProject?.reqVersion, "Re-sync updates Kanban to the latest Requirement version");
 assert.equal(atlasProject?.requirementHistory?.length, 2, "Re-sync archives the new Requirement as a separate version");
 const resyncedTaskCount = atlasProject.kanban.backlog.length + atlasProject.kanban.todo.length + atlasProject.kanban.progress.length + atlasProject.kanban.done.length;
@@ -256,3 +271,9 @@ assert.match(canvasSource, /data-selection-overlay="true"/, "Selection chrome is
 assert.doesNotMatch(canvasSource, /selected\s*\?\s*["'`][^"'`]*\bz-\d+/, "Selection does not assign a foreground z-index to the selected object");
 
 console.log("canvas smoke test passed");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -39,12 +39,13 @@ export default function RequirementPanel({ p, onOpenKanban }: { p: Project; onOp
   const currentIsArchived = history.some((snapshot) => snapshot.version === curVer);
   const total = (p.kanban?.backlog.length || 0) + (p.kanban?.todo.length || 0) + (p.kanban?.progress.length || 0) + (p.kanban?.done.length || 0);
 
-  const onSend = () => {
+  const onSend = async () => {
     setSending(true);
-    setTimeout(() => {
-      sendToKanban(p.id);
+    try {
+      await sendToKanban(p.id);
+    } finally {
       setSending(false);
-    }, 750);
+    }
   };
 
   return (

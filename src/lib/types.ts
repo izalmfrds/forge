@@ -119,6 +119,7 @@ export interface CNode {
 }
 
 export interface Screen {
+  id?: string;
   name: string;
   w: number;
   h: number;

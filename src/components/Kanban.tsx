@@ -32,9 +32,11 @@ export default function Kanban() {
   const syncRequirement = async () => {
     if (syncing || !p.requirement) return;
     setSyncing(true);
-    await new Promise((resolve) => window.setTimeout(resolve, 700));
-    sendToKanban(p.id);
-    setSyncing(false);
+    try {
+      await sendToKanban(p.id);
+    } finally {
+      setSyncing(false);
+    }
   };
 
   return (

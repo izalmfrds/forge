@@ -1,0 +1,143 @@
+import type { CNode, Guide, KanbanCard, Project, Requirement } from "./types";
+
+const API_URL = (process.env.NEXT_PUBLIC_FORGE_API_URL || "").replace(/\/$/, "");
+const TOKEN_KEY = "forge:access-token";
+
+export const apiEnabled = Boolean(API_URL);
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+export function getAccessToken() {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function setAccessToken(token: string | null) {
+  if (typeof window === "undefined") return;
+  if (token) window.localStorage.setItem(TOKEN_KEY, token);
+  else window.localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!API_URL) throw new ApiError(0, "API_DISABLED", "Backend API URL is not configured");
+  const token = getAccessToken();
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    cache: "no-store",
+    headers: {
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  });
+  if (response.status === 204) return undefined as T;
+  const payload = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
+  if (!response.ok) {
+    if (response.status === 401) setAccessToken(null);
+    throw new ApiError(response.status, payload?.error?.code || "REQUEST_FAILED", payload?.error?.message || "Request failed");
+  }
+  return payload as T;
+}
+
+export const forgeApi = {
+  async login(email: string, password: string) {
+    const result = await request<{ token: string; user: { id: string; email: string; name?: string } }>("/api/auth/login", {
+      method: "POST", body: JSON.stringify({ email, password }),
+    });
+    setAccessToken(result.token);
+    return result.user;
+  },
+  async register(name: string, email: string, password: string) {
+    const result = await request<{ token: string; user: { id: string; email: string; name?: string } }>("/api/auth/register", {
+      method: "POST", body: JSON.stringify({ name, email, password }),
+    });
+    setAccessToken(result.token);
+    return result.user;
+  },
+  me: () => request<{ id: string; email: string; name?: string }>("/api/auth/me"),
+  listProjects: () => request<ApiProject[]>("/api/projects"),
+  getProject: (id: string) => request<ApiProjectDetail>(`/api/projects/${id}`),
+  createProject: (name: string, desc: string) => request<ApiProject>("/api/projects", {
+    method: "POST", body: JSON.stringify({ name, desc, type: "Project" }),
+  }),
+  chat: (projectId: string, text: string, model?: string, attachments?: Record<string, number>) =>
+    request<ApiChatResult>("/api/ai/chat", {
+      method: "POST", body: JSON.stringify({ projectId, text, model, attachments }),
+    }),
+  syncKanban: (projectId: string) => request<{ added: number; version: number }>(`/api/projects/${projectId}/kanban/sync`, { method: "POST" }),
+  listScreens: (projectId: string) => request<ApiScreen[]>(`/api/projects/${projectId}/screens`),
+  createScreen: (projectId: string, name: string, w = 1440, h = 1024) => request<ApiScreen>(`/api/projects/${projectId}/screens`, {
+    method: "POST", body: JSON.stringify({ name, w, h }),
+  }),
+  getScreenDocument: (screenId: string) => request<{ id: string; nodes: CNode[]; guides: Guide[] }>(`/api/screens/${screenId}/nodes`),
+  saveScreenNodes: (screenId: string, nodes: CNode[]) => request(`/api/screens/${screenId}/nodes`, {
+    method: "PUT", body: JSON.stringify({ nodes }),
+  }),
+  saveScreenGuides: (screenId: string, guides: Guide[]) => request(`/api/screens/${screenId}/guides`, {
+    method: "PUT", body: JSON.stringify({ guides }),
+  }),
+  updateScreen: (screenId: string, input: { name?: string; w?: number; h?: number }) => request(`/api/screens/${screenId}`, {
+    method: "PATCH", body: JSON.stringify(input),
+  }),
+};
+
+export type ApiScreen = { id: string; name: string; w: number; h: number };
+
+type ApiRequirement = Requirement & { version?: number; updatedAt?: string; createdAt?: string };
+
+type ApiProject = Omit<Project, "stage" | "reqUpdatedAt"> & {
+  stage: number;
+  reqUpdatedAt?: string | null;
+};
+
+type ApiProjectDetail = ApiProject & {
+  requirement?: ApiRequirement | null;
+  kanban?: Project["kanban"];
+};
+
+type ApiChatResult = {
+  role: "ai";
+  text: string;
+  mode: "gemini" | "local";
+  model?: string;
+  requirement: ApiRequirement;
+  history: { role: "ai" | "user"; text: string; at: number }[];
+};
+
+export function mapProject(project: ApiProject | ApiProjectDetail): Project {
+  const detail = project as ApiProjectDetail;
+  return {
+    ...project,
+    stage: Math.max(0, Math.min(4, project.stage)) as Project["stage"],
+    owners: Array.isArray(project.owners) ? project.owners : [],
+    reqUpdatedAt: project.reqUpdatedAt ? new Date(project.reqUpdatedAt).getTime() : undefined,
+    requirement: detail.requirement ? mapRequirement(detail.requirement) : undefined,
+    reqVersion: detail.requirement?.version || project.reqVersion,
+    kanban: detail.kanban ? mapKanban(detail.kanban) : undefined,
+  };
+}
+
+export function mapRequirement(requirement: ApiRequirement): Requirement {
+  return {
+    prd: requirement.prd,
+    stories: requirement.stories || [],
+    fr: requirement.fr || [],
+    nfr: requirement.nfr || [],
+    ac: requirement.ac || [],
+    rules: requirement.rules || [],
+  };
+}
+
+function mapKanban(kanban: NonNullable<Project["kanban"]>) {
+  const mapCards = (cards: KanbanCard[] = []) => cards.map((card) => ({ ...card, status: card.status }));
+  return {
+    backlog: mapCards(kanban.backlog),
+    todo: mapCards(kanban.todo),
+    progress: mapCards(kanban.progress),
+    done: mapCards(kanban.done),
+  };
+}
