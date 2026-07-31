@@ -252,7 +252,10 @@ export default function LayersPanel({ screenName, onBack, palette, onAddNode }: 
   const [query, setQuery] = useState("");
 
   const screen = getScreen(screenName);
-  const layerNodes: LayerNode[] = useMemo(() => (screen ? mapToLayerNodes(screenName, screen.nodes, canvas.selIds) : []), [screenName, screen, canvas.selIds]);
+  const layerNodes: LayerNode[] = useMemo(
+    () => (screen ? mapToLayerNodes(screenName, screen.nodes, canvas.selIds) : []),
+    [screenName, screen, canvas],
+  );
 
   if (!screen) return null;
 
