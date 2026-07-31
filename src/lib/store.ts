@@ -77,7 +77,7 @@ interface StoreState {
   addProject: (name: string, desc?: string) => string | undefined;
   openProject: (id: string) => void;
   current: () => Project | undefined;
-  aiLog: Record<string, { role: "ai" | "user"; text: string }[]>;
+  aiLog: Record<string, { role: "ai" | "user"; text: string; at?: number }[]>;
   sendChat: (text: string) => void;
   sendToKanban: (id: string) => void;
 }
@@ -116,14 +116,15 @@ export const useStore = create<StoreState>((set, get) => ({
     const st = get();
     const p = st.current();
     if (!p) return;
-    const log = st.aiLog[p.id] || [{ role: "ai", text: `Requirement is live for ${p.name}. Ask me to draft the brief, generate the PRD, or run an impact analysis.` }];
-    log.push({ role: "user", text });
+    const now = Date.now();
+    const log = st.aiLog[p.id] || [{ role: "ai" as const, text: `Requirement is live for ${p.name}. Ask me to draft the brief, generate the PRD, or run an impact analysis.`, at: now - 1 }];
+    log.push({ role: "user", text, at: now });
     if (!p.req) {
       p.requirement = generateRequirement(p);
-      log.push({ role: "ai", text: `Requirement created for ${p.name}. PRD, user stories, FR/NFR, acceptance criteria, and business rules are written and live in the panel.` });
+      log.push({ role: "ai", text: `Requirement created for ${p.name}. PRD, user stories, FR/NFR, acceptance criteria, and business rules are written and live in the panel.`, at: Date.now() });
     } else {
       applyReqEdit(p, text);
-      log.push({ role: "ai", text: aiReply(p, text) });
+      log.push({ role: "ai", text: aiReply(p, text), at: Date.now() });
     }
     set({ aiLog: { ...st.aiLog, [p.id]: [...log] } });
   },
