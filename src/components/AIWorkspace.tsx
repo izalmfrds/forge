@@ -106,7 +106,7 @@ export default function AIWorkspace() {
   return (
     <div className="flex-1 flex min-h-0">
       <div className="flex-1 flex flex-col min-h-0 border-r border-zinc-200">
-        <div data-tour="ai-workspace" className="px-8 py-5 border-b border-zinc-200 flex items-center gap-3">
+        <div data-tour="ai-workspace" className="h-[68px] shrink-0 px-8 border-b border-zinc-200 flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-zinc-900 text-white grid place-items-center font-bold">{p.name[0]}</div>
           <div>
             <div className="font-semibold">{p.name} · AI Workspace</div>

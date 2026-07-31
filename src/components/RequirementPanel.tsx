@@ -161,7 +161,7 @@ function SyncedRequirementCard({ snapshot, defaultOpen }: { snapshot: Requiremen
 
 function PanelHead() {
   return (
-    <div className="px-5 py-3.5 border-b border-zinc-200 bg-white flex items-center">
+    <div className="h-[68px] shrink-0 px-5 border-b border-zinc-200 bg-white flex items-center">
       <h3 className="font-semibold text-sm">Requirement</h3>
       <span className="ml-auto flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-zinc-400">
         <span className="w-1.5 h-1.5 rounded-full bg-violet-700" /> AUTO
