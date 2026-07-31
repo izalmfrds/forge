@@ -50,7 +50,8 @@ export default function ArtifactCanvas() {
       const current = items.find((item) => item.kind === kind) || null;
       const stale = current && current.requirementVersion < (project.reqVersion || 0);
       const missingFiles = current && !current.content.files?.length;
-      if ((!current || stale || missingFiles) && project.requirement) {
+      const missingQuality = current && !current.content.quality;
+      if ((!current || stale || missingFiles || missingQuality) && project.requirement) {
         const generated = await forgeApi.orchestrateArtifacts(project.id, [kind]);
         if (!cancelled) setArtifact(generated.find((item) => item.kind === kind) || null);
       } else {
@@ -137,6 +138,22 @@ export default function ArtifactCanvas() {
           <div className="grid grid-cols-2 gap-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-48 animate-pulse rounded-2xl border border-zinc-200 bg-white" />)}</div>
         ) : artifact ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {artifact.content.quality && (
+              <section className="rounded-2xl border border-zinc-200 bg-white p-5 lg:col-span-2">
+                <div className="mb-4 flex items-center justify-between">
+                  <div><h2 className="font-semibold text-zinc-900">Quality gates</h2><p className="mt-0.5 text-xs text-zinc-400">Verified before linked Kanban tasks are completed.</p></div>
+                  <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${artifact.content.quality.status === "passed" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{artifact.content.quality.status === "passed" ? "✓ All checks passed" : "Checks failed"}</span>
+                </div>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+                  {artifact.content.quality.checks.map((check) => (
+                    <div key={check.key} className="rounded-xl border border-zinc-200 px-3.5 py-3">
+                      <div className="flex items-center gap-2"><span className={`grid h-5 w-5 place-items-center rounded-full text-[10px] font-bold ${check.passed ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>{check.passed ? "✓" : "×"}</span><span className="text-xs font-medium text-zinc-800">{check.label}</span></div>
+                      <p className="mt-2 text-[10px] leading-4 text-zinc-400">{check.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             {files.length > 0 && (
               <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white lg:col-span-2">
                 <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">

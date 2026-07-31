@@ -59,7 +59,8 @@ export default function Kanban() {
     void forgeApi.getLatestOrchestration(p.id).then(async (latest) => {
       if (cancelled) return;
       setRun(latest);
-      if (!latest || latest.requirementVersion < (p.reqVersion || 0)) await executeOrchestration("automatic");
+      const missingVerification = latest && !latest.steps.some((step) => step.key === "verification");
+      if (!latest || latest.requirementVersion < (p.reqVersion || 0) || missingVerification) await executeOrchestration("automatic");
     }).catch((cause) => { if (!cancelled) setOrchestrationError(cause instanceof Error ? cause.message : "Unable to read orchestration status"); });
     return () => { cancelled = true; };
     // Run only when the Requirement/Kanban source version changes.
@@ -164,11 +165,11 @@ export default function Kanban() {
               {run?.status === "failed" && <button type="button" onClick={() => void executeOrchestration("retry")} disabled={orchestrating} className="ml-auto rounded-lg bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">Retry</button>}
             </div>
             {orchestrationError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{orchestrationError}</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-6">
+            <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-7">
               {(run?.steps || []).map((step) => (
                 <div key={step.key} className="rounded-xl border border-zinc-200 px-3 py-2.5">
                   <div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${step.status === "completed" ? "bg-emerald-500" : step.status === "failed" ? "bg-red-500" : step.status === "running" ? "animate-pulse bg-violet-500" : "bg-zinc-300"}`} /><span className="truncate text-[11px] font-medium text-zinc-700">{step.label}</span></div>
-                  {(step.fileCount !== undefined || step.taskCount !== undefined) && <div className="mt-1.5 text-[10px] text-zinc-400">{step.fileCount !== undefined ? `${step.fileCount} files` : `${step.taskCount} tasks updated`}</div>}
+                  {(step.fileCount !== undefined || step.taskCount !== undefined || step.checkCount !== undefined) && <div className="mt-1.5 text-[10px] text-zinc-400">{step.fileCount !== undefined ? `${step.fileCount} files` : step.checkCount !== undefined ? `${step.checkCount} checks` : `${step.taskCount} tasks updated`}</div>}
                 </div>
               ))}
               {orchestrating && !run && [0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-14 animate-pulse rounded-xl bg-zinc-100" />)}

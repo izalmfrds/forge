@@ -61,6 +61,13 @@ export interface ArtifactContent {
   sections: { title: string; items: string[] }[];
   tasks: { id: string; title: string; status: string; reqRef: string | null }[];
   files?: ArtifactFile[];
+  quality?: ArtifactQualityReport;
+}
+
+export interface ArtifactQualityReport {
+  status: "passed" | "failed";
+  checkedAt: string;
+  checks: { key: string; label: string; passed: boolean; detail: string }[];
 }
 
 export interface ArtifactFile {
@@ -88,6 +95,7 @@ export interface OrchestrationStep {
   completedAt?: string;
   fileCount?: number;
   taskCount?: number;
+  checkCount?: number;
   error?: string;
 }
 
