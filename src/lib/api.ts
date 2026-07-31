@@ -1,4 +1,4 @@
-import type { CNode, Guide, HistoryEntry, KanbanCard, Project, Requirement, ScreenSettings } from "./types";
+import type { ArtifactKind, CanvasArtifact, CNode, Guide, HistoryEntry, KanbanCard, Project, Requirement, ScreenSettings } from "./types";
 
 const API_URL = (process.env.NEXT_PUBLIC_FORGE_API_URL || "").replace(/\/$/, "");
 const TOKEN_KEY = "forge:access-token";
@@ -99,6 +99,10 @@ export const forgeApi = {
   saveScreenHistory: (screenId: string, entry: HistoryEntry) => request<ApiHistoryEntry>(`/api/screens/${screenId}/history`, {
     method: "POST",
     body: JSON.stringify({ action: entry.action, payload: entry.payload, inverse: entry.inverse, affectedIds: entry.affectedIds }),
+  }),
+  listArtifacts: (projectId: string) => request<CanvasArtifact[]>(`/api/projects/${projectId}/artifacts`),
+  orchestrateArtifacts: (projectId: string, kinds?: ArtifactKind[]) => request<CanvasArtifact[]>(`/api/projects/${projectId}/artifacts/orchestrate`, {
+    method: "POST", body: JSON.stringify(kinds ? { kinds } : {}),
   }),
 };
 

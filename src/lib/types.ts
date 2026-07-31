@@ -52,7 +52,26 @@ export interface Project {
   updated: string;
 }
 
-export type ViewKey = "projects" | "ai" | "kanban" | "design";
+export type ViewKey = "projects" | "ai" | "kanban" | "design" | "artifact";
+
+export type ArtifactKind = "frontend" | "backend" | "database" | "testing";
+
+export interface ArtifactContent {
+  summary: string;
+  sections: { title: string; items: string[] }[];
+  tasks: { id: string; title: string; status: string; reqRef: string | null }[];
+}
+
+export interface CanvasArtifact {
+  id: string;
+  projectId: string;
+  kind: ArtifactKind;
+  requirementVersion: number;
+  status: string;
+  content: ArtifactContent;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export type NodeType = "frame" | "frame_group" | "text" | "button" | "input" | "card" | "row" | "section" | "image" | "component" | "line" | "arrow" | "polygon" | "star" | "svg" | "instance" | "group";
 

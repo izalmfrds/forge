@@ -8,6 +8,7 @@ import Kanban from "@/components/Kanban";
 import DesignCanvas from "@/components/DesignCanvas";
 import ProductTour, { TOUR_STORAGE_KEY } from "@/components/ProductTour";
 import AuthGate from "@/components/AuthGate";
+import ArtifactCanvas from "@/components/ArtifactCanvas";
 
 export default function Home() {
   const view = useStore((s) => s.view);
@@ -24,6 +25,8 @@ export default function Home() {
   const bootstrapApi = useStore((s) => s.bootstrapApi);
   const currentId = useStore((s) => s.currentId);
   const openProject = useStore((s) => s.openProject);
+  const artifactKind = useStore((s) => s.artifactKind);
+  const setArtifactCanvas = useStore((s) => s.setArtifactCanvas);
 
   useEffect(() => { void bootstrapApi(); }, [bootstrapApi]);
 
@@ -35,11 +38,12 @@ export default function Home() {
     if (!navigationReady || (apiEnabled && !apiReady) || locationRestored) return;
     try {
       const saved = window.sessionStorage.getItem("forge:location");
-      const location = saved ? JSON.parse(saved) as { view?: string; currentId?: string; canvasScreen?: string } : null;
+      const location = saved ? JSON.parse(saved) as { view?: string; currentId?: string; canvasScreen?: string; artifactKind?: "frontend" | "backend" | "database" | "testing" } : null;
       const targetView = location?.view;
-      if (!authRequired && location?.currentId && ["ai", "kanban", "design"].includes(targetView || "")) {
+      if (!authRequired && location?.currentId && ["ai", "kanban", "design", "artifact"].includes(targetView || "")) {
         openProject(location.currentId);
-        if (targetView && targetView !== "ai") setView(targetView as "kanban" | "design");
+        if (targetView === "artifact" && location.artifactKind) setArtifactCanvas(location.artifactKind);
+        else if (targetView && targetView !== "ai") setView(targetView as "kanban" | "design");
       }
       const reopenCanvas = window.location.hash === "#design" || targetView === "design";
       if (reopenCanvas) {
@@ -52,7 +56,7 @@ export default function Home() {
     } finally {
       setLocationRestored(true);
     }
-  }, [apiEnabled, apiReady, authRequired, locationRestored, navigationReady, openProject, setView]);
+  }, [apiEnabled, apiReady, authRequired, locationRestored, navigationReady, openProject, setArtifactCanvas, setView]);
 
   useEffect(() => {
     if (!navigationReady || !locationRestored) return;
@@ -60,11 +64,11 @@ export default function Home() {
       useCanvas.getState().setCanvasMode("screen");
       return;
     }
-    window.sessionStorage.setItem("forge:location", JSON.stringify({ view, currentId, canvasScreen }));
-    const nextHash = view === "design" ? "#design" : "";
+    window.sessionStorage.setItem("forge:location", JSON.stringify({ view, currentId, canvasScreen, artifactKind }));
+    const nextHash = view === "design" ? "#design" : view === "artifact" ? `#${artifactKind}` : "";
     const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
     window.history.replaceState(window.history.state, "", nextUrl);
-  }, [canvasMode, canvasScreen, currentId, locationRestored, navigationReady, view]);
+  }, [artifactKind, canvasMode, canvasScreen, currentId, locationRestored, navigationReady, view]);
 
   useEffect(() => {
     if (!navigationReady || view !== "projects" || tourStep !== null) return;
@@ -85,6 +89,7 @@ export default function Home() {
       {view === "ai" && <AIWorkspace />}
       {view === "kanban" && <Kanban />}
       {view === "design" && <DesignCanvas onBack={handleBack} />}
+      {view === "artifact" && <ArtifactCanvas />}
       {tourStep !== null && <ProductTour step={tourStep} onStepChange={setTourStep} onClose={() => setTourStep(null)} />}
     </div>
   );

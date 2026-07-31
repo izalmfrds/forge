@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry, ScreenSettings } from "./types";
+import type { ArtifactKind, Project, Requirement, ReqItem, KanbanCard, Screen, CNode, NodeType, Guide, Tool, HistoryEntry, ScreenSettings, ViewKey } from "./types";
 import { ApiError, apiEnabled, forgeApi, getAccessToken, mapProject, mapRequirement, mapRequirementSnapshots, setAccessToken, type KanbanSyncResult } from "./api";
 
 export const STAGES = ["Brief", "Design", "Build", "Launch", "Scale"];
@@ -81,9 +81,11 @@ interface StoreState {
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
   currentId: string | null;
-  view: "projects" | "ai" | "kanban" | "design";
-  prevView?: "projects" | "ai" | "kanban" | "design";
-  setView: (v: "projects" | "ai" | "kanban" | "design") => void;
+  view: ViewKey;
+  prevView?: ViewKey;
+  artifactKind: ArtifactKind;
+  setView: (v: ViewKey) => void;
+  setArtifactCanvas: (kind: ArtifactKind) => void;
   addProject: (name: string, desc?: string) => Promise<string | undefined>;
   openProject: (id: string) => void;
   current: () => Project | undefined;
@@ -141,10 +143,12 @@ export const useStore = create<StoreState>((set, get) => ({
   },
   currentId: "ATL",
   view: "projects",
+  artifactKind: "frontend",
   setView: (v) => {
     const st = get();
     set({ view: v, prevView: v === "design" && st.view !== "design" ? st.view : st.prevView });
   },
+  setArtifactCanvas: (kind) => set({ artifactKind: kind, view: "artifact" }),
   addProject: async (name, desc = "") => {
     const cleanName = name.trim();
     if (!cleanName) return undefined;
