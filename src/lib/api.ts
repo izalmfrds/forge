@@ -104,6 +104,7 @@ export const forgeApi = {
   orchestrateArtifacts: (projectId: string, kinds?: ArtifactKind[]) => request<CanvasArtifact[]>(`/api/projects/${projectId}/artifacts/orchestrate`, {
     method: "POST", body: JSON.stringify(kinds ? { kinds } : {}),
   }),
+  getArtifactBundle: (projectId: string) => request<{ format: string; version: number; project: { id: string; name: string; requirementVersion: number }; exportedAt: string; artifacts: CanvasArtifact[] }>(`/api/projects/${projectId}/artifacts/bundle`),
 };
 
 export type ApiScreen = { id: string; name: string; w: number; h: number; settings?: Partial<ScreenSettings> };

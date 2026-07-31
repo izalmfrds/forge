@@ -21,6 +21,8 @@ export default function ArtifactCanvas() {
   const [artifact, setArtifact] = useState<CanvasArtifact | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedFile, setSelectedFile] = useState("");
+  const [copied, setCopied] = useState(false);
   const meta = LABELS[kind];
   const hasRequirement = Boolean(project?.requirement);
 
@@ -47,7 +49,8 @@ export default function ArtifactCanvas() {
       if (cancelled) return;
       const current = items.find((item) => item.kind === kind) || null;
       const stale = current && current.requirementVersion < (project.reqVersion || 0);
-      if ((!current || stale) && project.requirement) {
+      const missingFiles = current && !current.content.files?.length;
+      if ((!current || stale || missingFiles) && project.requirement) {
         const generated = await forgeApi.orchestrateArtifacts(project.id, [kind]);
         if (!cancelled) setArtifact(generated.find((item) => item.kind === kind) || null);
       } else {
@@ -59,8 +62,40 @@ export default function ArtifactCanvas() {
     return () => { cancelled = true; };
   }, [apiEnabled, hasRequirement, kind, project]);
 
+  useEffect(() => {
+    const files = artifact?.content.files || [];
+    if (!files.some((file) => file.path === selectedFile)) setSelectedFile(files[0]?.path || "");
+  }, [artifact, selectedFile]);
+
   if (!project) return null;
   const synced = artifact?.requirementVersion === (project.reqVersion || 0);
+  const files = artifact?.content.files || [];
+  const currentFile = files.find((file) => file.path === selectedFile) || files[0];
+
+  const copyFile = async () => {
+    if (!currentFile) return;
+    try {
+      await navigator.clipboard.writeText(currentFile.content);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setError("Browser clipboard permission was denied");
+    }
+  };
+
+  const downloadFile = () => {
+    if (!currentFile) return;
+    downloadBlob(currentFile.path.split("/").pop() || "artifact.txt", currentFile.content, "text/plain;charset=utf-8");
+  };
+
+  const downloadBundle = async () => {
+    try {
+      const bundle = await forgeApi.getArtifactBundle(project.id);
+      downloadBlob(`${safeName(project.name)}-forge-artifacts.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to export artifact bundle");
+    }
+  };
 
   return (
     <main className="flex-1 min-w-0 min-h-0 overflow-y-auto bg-zinc-50">
@@ -78,6 +113,7 @@ export default function ArtifactCanvas() {
           <button type="button" onClick={() => void orchestrate()} disabled={loading || !project.requirement} className="rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40">
             {loading ? "Orchestrating…" : artifact ? "Re-generate" : "Generate canvas"}
           </button>
+          <button type="button" onClick={() => void downloadBundle()} disabled={!artifact} className="rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40">Export bundle</button>
         </div>
       </header>
 
@@ -101,6 +137,26 @@ export default function ArtifactCanvas() {
           <div className="grid grid-cols-2 gap-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-48 animate-pulse rounded-2xl border border-zinc-200 bg-white" />)}</div>
         ) : artifact ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {files.length > 0 && (
+              <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white lg:col-span-2">
+                <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
+                  <div><h2 className="font-semibold text-zinc-900">Generated files</h2><p className="mt-0.5 text-xs text-zinc-400">Preview, copy, or download the generated deliverables.</p></div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => void copyFile()} className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">{copied ? "Copied" : "Copy"}</button>
+                    <button type="button" onClick={downloadFile} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800">Download</button>
+                  </div>
+                </div>
+                <div className="grid min-h-[360px] grid-cols-[240px_minmax(0,1fr)]">
+                  <aside className="border-r border-zinc-200 bg-zinc-50 p-2">
+                    {files.map((file) => <button key={file.path} type="button" onClick={() => setSelectedFile(file.path)} className={`mb-1 w-full truncate rounded-lg px-3 py-2 text-left font-mono text-[11px] ${currentFile?.path === file.path ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-200/60"}`} title={file.path}>{file.path}</button>)}
+                  </aside>
+                  <div className="min-w-0 bg-[#18181b]">
+                    <div className="flex h-9 items-center justify-between border-b border-white/10 px-4 font-mono text-[10px] text-zinc-400"><span>{currentFile?.path}</span><span>{currentFile?.language}</span></div>
+                    <pre className="max-h-[520px] overflow-auto p-5 text-[12px] leading-6 text-zinc-200"><code>{currentFile?.content}</code></pre>
+                  </div>
+                </div>
+              </section>
+            )}
             {artifact.content.sections.map((section, sectionIndex) => (
               <section key={`${section.title}-${sectionIndex}`} className="rounded-2xl border border-zinc-200 bg-white p-5">
                 <div className="mb-4 flex items-center justify-between">
@@ -144,4 +200,17 @@ export default function ArtifactCanvas() {
 
 function EmptyState({ title, description }: { title: string; description: string }) {
   return <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-8 py-20 text-center"><h2 className="font-semibold text-zinc-900">{title}</h2><p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-zinc-500">{description}</p></div>;
+}
+
+function downloadBlob(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function safeName(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
 }

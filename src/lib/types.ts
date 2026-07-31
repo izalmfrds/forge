@@ -60,6 +60,13 @@ export interface ArtifactContent {
   summary: string;
   sections: { title: string; items: string[] }[];
   tasks: { id: string; title: string; status: string; reqRef: string | null }[];
+  files?: ArtifactFile[];
+}
+
+export interface ArtifactFile {
+  path: string;
+  language: string;
+  content: string;
 }
 
 export interface CanvasArtifact {
