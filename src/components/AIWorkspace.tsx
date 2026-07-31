@@ -4,9 +4,8 @@ import { useStore, STAGES } from "@/lib/store";
 import RequirementPanel from "./RequirementPanel";
 
 const MODELS = [
-  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", hint: "Google · Free tier" },
   { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", hint: "Google" },
-  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", hint: "Google" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", hint: "Google · Recommended" },
   { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", hint: "Google" },
   { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash", hint: "Google" },
 ];
@@ -18,7 +17,7 @@ type LLMSettings = {
 
 const DEFAULT_LLM_SETTINGS: LLMSettings = {
   provider: "Google",
-  modelName: "gemini-2.5-flash-lite",
+  modelName: "gemini-3.5-flash-lite",
 };
 
 type AttachKind = "file" | "folder" | "knowledge";
@@ -39,7 +38,7 @@ export default function AIWorkspace() {
   const sendChat = useStore((s) => s.sendChat);
   const setView = useStore((s) => s.setView);
 
-  const [model, setModel] = useState("gemini-2.5-flash-lite");
+  const [model, setModel] = useState("gemini-3.5-flash-lite");
   const [modelOpen, setModelOpen] = useState(false);
   const [modelQ, setModelQ] = useState("");
   const [attach, setAttach] = useState<Record<AttachKind, number>>({ file: 0, folder: 0, knowledge: 0 });
@@ -72,6 +71,7 @@ export default function AIWorkspace() {
     try {
       const saved = window.localStorage.getItem("forge:llm-settings");
       const metadata = saved ? JSON.parse(saved) as Partial<LLMSettings> : {};
+      if (metadata.modelName === "gemini-2.5-flash-lite") metadata.modelName = DEFAULT_LLM_SETTINGS.modelName;
       setLlmSettings({ ...DEFAULT_LLM_SETTINGS, ...metadata });
       if (metadata.modelName) setModel(metadata.modelName);
     } catch {
@@ -380,7 +380,7 @@ function LLMSettingsDialog({ value, onClose, onSave }: { value: LLMSettings; onC
             <input
               value={draft.modelName}
               onChange={(event) => setDraft((current) => ({ ...current, modelName: event.target.value }))}
-              placeholder="e.g. gemini-2.5-flash-lite"
+              placeholder="e.g. gemini-3.5-flash-lite"
               className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
             />
           </SettingsField>
