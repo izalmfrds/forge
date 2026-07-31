@@ -80,6 +80,31 @@ export interface CanvasArtifact {
   updatedAt: string;
 }
 
+export interface OrchestrationStep {
+  key: string;
+  label: string;
+  status: "pending" | "running" | "completed" | "failed";
+  startedAt?: string;
+  completedAt?: string;
+  fileCount?: number;
+  taskCount?: number;
+  error?: string;
+}
+
+export interface OrchestrationRun {
+  id: string;
+  projectId: string;
+  requirementVersion: number;
+  status: "running" | "completed" | "failed";
+  trigger: "automatic" | "manual" | "retry";
+  steps: OrchestrationStep[];
+  error?: string | null;
+  startedAt: string;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type NodeType = "frame" | "frame_group" | "text" | "button" | "input" | "card" | "row" | "section" | "image" | "component" | "line" | "arrow" | "polygon" | "star" | "svg" | "instance" | "group";
 
 export type Tool = "move" | "hand" | "text" | "rect" | "ellipse" | "frame";

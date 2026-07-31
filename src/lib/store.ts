@@ -93,6 +93,7 @@ interface StoreState {
   sendChat: (text: string, model?: string, attachments?: Record<string, number>) => Promise<void>;
   sendToKanban: (id: string) => Promise<KanbanSyncResult | void>;
   moveKanbanCard: (projectId: string, cardId: string, status: KanbanCard["status"], index: number) => Promise<void>;
+  refreshProject: (id: string) => Promise<void>;
 }
 
 export const useStore = create<StoreState>((set, get) => ({
@@ -289,6 +290,7 @@ export const useStore = create<StoreState>((set, get) => ({
       throw error;
     }
   },
+  refreshProject: async (id) => loadProjectDetail(id, set),
 }));
 
 async function loadProjectDetail(

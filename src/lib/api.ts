@@ -1,4 +1,4 @@
-import type { ArtifactKind, CanvasArtifact, CNode, Guide, HistoryEntry, KanbanCard, Project, Requirement, ScreenSettings } from "./types";
+import type { ArtifactKind, CanvasArtifact, CNode, Guide, HistoryEntry, KanbanCard, OrchestrationRun, Project, Requirement, ScreenSettings } from "./types";
 
 const API_URL = (process.env.NEXT_PUBLIC_FORGE_API_URL || "").replace(/\/$/, "");
 const TOKEN_KEY = "forge:access-token";
@@ -105,6 +105,11 @@ export const forgeApi = {
     method: "POST", body: JSON.stringify(kinds ? { kinds } : {}),
   }),
   getArtifactBundle: (projectId: string) => request<{ format: string; version: number; project: { id: string; name: string; requirementVersion: number }; exportedAt: string; artifacts: CanvasArtifact[] }>(`/api/projects/${projectId}/artifacts/bundle`),
+  getLatestOrchestration: (projectId: string) => request<OrchestrationRun | null>(`/api/projects/${projectId}/orchestration/latest`),
+  listOrchestrationRuns: (projectId: string, limit = 10) => request<OrchestrationRun[]>(`/api/projects/${projectId}/orchestration/runs?limit=${limit}`),
+  runOrchestration: (projectId: string, trigger: OrchestrationRun["trigger"] = "automatic", kinds?: ArtifactKind[]) => request<OrchestrationRun>(`/api/projects/${projectId}/orchestration/run`, {
+    method: "POST", body: JSON.stringify({ trigger, ...(kinds ? { kinds } : {}) }),
+  }),
 };
 
 export type ApiScreen = { id: string; name: string; w: number; h: number; settings?: Partial<ScreenSettings> };
