@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useStore } from "@/lib/store";
-import type { Project, ReqItem } from "@/lib/types";
+import type { Project, ReqItem, Requirement, RequirementSnapshot } from "@/lib/types";
 
 function itemText(x: string | ReqItem) {
   return typeof x === "string" ? x : x.text;
@@ -35,6 +35,8 @@ export default function RequirementPanel({ p, onOpenKanban }: { p: Project; onOp
   const r = p.requirement;
   const curVer = p.reqVersion || 1;
   const synced = p.kanbanSyncedVer === curVer;
+  const history = [...(p.requirementHistory || [])].sort((a, b) => b.version - a.version);
+  const currentIsArchived = history.some((snapshot) => snapshot.version === curVer);
   const total = (p.kanban?.backlog.length || 0) + (p.kanban?.todo.length || 0) + (p.kanban?.progress.length || 0) + (p.kanban?.done.length || 0);
 
   const onSend = () => {
@@ -48,23 +50,28 @@ export default function RequirementPanel({ p, onOpenKanban }: { p: Project; onOp
   return (
     <div data-tour="requirement-panel" className="w-[420px] shrink-0 bg-zinc-50 border-l border-zinc-200 flex flex-col">
       <PanelHead />
-      <div className="flex-1 overflow-auto px-5 py-4">
-        <Section title="PRD"><p className={r._newPrd ? "req-new" : ""}>{r.prd}</p></Section>
-        <Section title={`User Stories (${r.stories.length})`}>
-          <ul>{r.stories.map((s, i) => <Li key={i} x={s} />)}</ul>
-        </Section>
-        <Section title={`Functional Requirements (${r.fr.length})`}>
-          <ul>{r.fr.map((s, i) => <Li key={i} x={s} />)}</ul>
-        </Section>
-        <Section title={`Non-Functional Requirements (${r.nfr.length})`}>
-          <ul>{r.nfr.map((s, i) => <Li key={i} x={s} />)}</ul>
-        </Section>
-        <Section title={`Acceptance Criteria (${r.ac.length})`}>
-          <ul>{r.ac.map((s, i) => <Li key={i} x={s} />)}</ul>
-        </Section>
-        <Section title={`Business Rules (${r.rules.length})`}>
-          <ul>{r.rules.map((s, i) => <Li key={i} x={s} />)}</ul>
-        </Section>
+      <div className="flex-1 overflow-auto px-4 py-4 space-y-3">
+        {history.map((snapshot) => (
+          <SyncedRequirementCard
+            key={snapshot.version}
+            snapshot={snapshot}
+            defaultOpen={synced && snapshot.version === curVer}
+          />
+        ))}
+
+        {!synced || !currentIsArchived ? (
+          <div className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60 shadow-sm">
+            <div className="flex items-center gap-2 border-b border-amber-200 px-4 py-3">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              <span className="text-[12px] font-semibold text-zinc-800">Requirement v{curVer}</span>
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Pending changes</span>
+              <span className="ml-auto text-[10px] text-amber-700">Not in Kanban yet</span>
+            </div>
+            <div className="bg-white px-4 py-4">
+              <RequirementBody requirement={r} />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* footer: meta + action */}
@@ -93,6 +100,60 @@ export default function RequirementPanel({ p, onOpenKanban }: { p: Project; onOp
         <button onClick={onOpenKanban} className="mx-3 mb-3 text-left text-[12.5px] font-medium text-violet-700 bg-violet-50 border border-violet-200 rounded-xl px-3.5 py-2.5 hover:bg-violet-100">
           Extracted · {total} tasks → View Kanban
         </button>
+      )}
+    </div>
+  );
+}
+
+function RequirementBody({ requirement: r }: { requirement: Requirement }) {
+  return (
+    <>
+      <Section title="PRD"><p className={r._newPrd ? "req-new" : ""}>{r.prd}</p></Section>
+      <Section title={`User Stories (${r.stories.length})`}>
+        <ul>{r.stories.map((s, i) => <Li key={i} x={s} />)}</ul>
+      </Section>
+      <Section title={`Functional Requirements (${r.fr.length})`}>
+        <ul>{r.fr.map((s, i) => <Li key={i} x={s} />)}</ul>
+      </Section>
+      <Section title={`Non-Functional Requirements (${r.nfr.length})`}>
+        <ul>{r.nfr.map((s, i) => <Li key={i} x={s} />)}</ul>
+      </Section>
+      <Section title={`Acceptance Criteria (${r.ac.length})`}>
+        <ul>{r.ac.map((s, i) => <Li key={i} x={s} />)}</ul>
+      </Section>
+      <Section title={`Business Rules (${r.rules.length})`}>
+        <ul>{r.rules.map((s, i) => <Li key={i} x={s} />)}</ul>
+      </Section>
+    </>
+  );
+}
+
+function SyncedRequirementCard({ snapshot, defaultOpen }: { snapshot: RequirementSnapshot; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [sentAt, setSentAt] = useState("");
+  useEffect(() => setOpen(defaultOpen), [defaultOpen]);
+  useEffect(() => {
+    setSentAt(new Date(snapshot.sentAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }));
+  }, [snapshot.sentAt]);
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/60 shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left transition hover:bg-emerald-50"
+        aria-expanded={open}
+      >
+        <span className="grid h-5 w-5 place-items-center rounded-full bg-emerald-100 text-[11px] font-bold text-emerald-700">✓</span>
+        <span className="text-[12px] font-semibold text-zinc-800">Requirement v{snapshot.version}</span>
+        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Sent to Kanban</span>
+        {sentAt && <span className="ml-auto text-[10px] text-zinc-400">{sentAt}</span>}
+        <span className={`text-[11px] text-zinc-400 transition-transform ${open ? "rotate-180" : ""}`}>⌄</span>
+      </button>
+      {open && (
+        <div className="border-t border-emerald-200 bg-white px-4 py-4">
+          <RequirementBody requirement={snapshot.requirement} />
+        </div>
       )}
     </div>
   );

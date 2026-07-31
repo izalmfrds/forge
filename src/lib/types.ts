@@ -15,6 +15,12 @@ export interface Requirement {
   rules: (string | ReqItem)[];
 }
 
+export interface RequirementSnapshot {
+  version: number;
+  requirement: Requirement;
+  sentAt: number;
+}
+
 export interface KanbanCard {
   id: string;
   title: string;
@@ -35,6 +41,7 @@ export interface Project {
   reqVersion?: number;
   reqUpdatedAt?: number;
   kanbanSyncedVer?: number;
+  requirementHistory?: RequirementSnapshot[];
   kanban?: { backlog: KanbanCard[]; todo: KanbanCard[]; progress: KanbanCard[]; done: KanbanCard[] };
   owners: string[];
   desc: string;

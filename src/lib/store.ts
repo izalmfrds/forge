@@ -132,8 +132,14 @@ export const useStore = create<StoreState>((set, get) => ({
     const p = st.projects.find((x) => x.id === id);
     if (!p || !p.requirement) return;
     backfillKanban(p);
-    p.kanbanSyncedVer = p.reqVersion || 1;
     clearNewFlags(p);
+    const version = p.reqVersion || 1;
+    p.kanbanSyncedVer = version;
+    const snapshot = cloneRequirement(p.requirement);
+    p.requirementHistory = [
+      ...(p.requirementHistory || []).filter((entry) => entry.version !== version),
+      { version, requirement: snapshot, sentAt: Date.now() },
+    ].sort((a, b) => a.version - b.version);
     set({ projects: [...st.projects] });
   },
 }));
@@ -166,6 +172,19 @@ function clearNewFlags(p: Project) {
   (["stories", "fr", "nfr", "ac", "rules"] as const).forEach((k) => {
     (r[k] || []).forEach((it) => { if (it && typeof it === "object") (it as ReqItem)._new = false; });
   });
+}
+
+function cloneRequirement(requirement: Requirement): Requirement {
+  const cloneItem = (item: string | ReqItem): string | ReqItem =>
+    typeof item === "string" ? item : { text: item.text };
+  return {
+    prd: requirement.prd,
+    stories: requirement.stories.map(cloneItem),
+    fr: requirement.fr.map(cloneItem),
+    nfr: requirement.nfr.map(cloneItem),
+    ac: requirement.ac.map(cloneItem),
+    rules: requirement.rules.map(cloneItem),
+  };
 }
 
 const KANBAN_COLS = [
