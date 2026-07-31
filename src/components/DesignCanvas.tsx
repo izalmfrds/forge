@@ -1086,6 +1086,7 @@ function NodeView({ n, scale, onDown, onDblClick, onContext, onTextChange, onFin
     fontFamily: n.props.fontFamily,
     letterSpacing: n.props.letterSpacing,
     lineHeight: n.props.lineHeight,
+    whiteSpace: n.type === "text" ? "pre" : undefined,
     paddingTop: (positionsChildrenWithAutoLayout ? 0 : padTop) * scale,
     paddingRight: (positionsChildrenWithAutoLayout ? 0 : padRight) * scale,
     paddingBottom: (positionsChildrenWithAutoLayout ? 0 : padBottom) * scale,

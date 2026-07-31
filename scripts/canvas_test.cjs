@@ -269,6 +269,7 @@ assert.notDeepEqual(dashboard.nodes.map((node) => node.id), orderBeforeSelection
 const canvasSource = fs.readFileSync(path.join(process.cwd(), "src/components/DesignCanvas.tsx"), "utf8");
 assert.match(canvasSource, /data-selection-overlay="true"/, "Selection chrome is rendered in a dedicated canvas overlay");
 assert.doesNotMatch(canvasSource, /selected\s*\?\s*["'`][^"'`]*\bz-\d+/, "Selection does not assign a foreground z-index to the selected object");
+assert.match(canvasSource, /whiteSpace:\s*n\.type\s*===\s*["']text["']\s*\?\s*["']pre["']/, "Text remains unwrapped after its editing state closes");
 
 const latestSnapshot = JSON.parse(api().canvas.history.at(-1).payload);
 assert.equal(latestSnapshot.version, 2, "Canvas history uses the compact snapshot format");
